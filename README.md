@@ -4,6 +4,8 @@
 
 足の造形・肌・爪・タイツ・靴・ジュエリーを、数式とシェーダーと GPU 物理演算だけで描くリアルタイム作品です。3Dモデル、画像テクスチャ、既製アニメーションは一切使っていません。
 
+**[ブラウザで動かす](https://kumi0708.github.io/foot-aesthetics/)**（WebGPU 対応のブラウザが必要です。M2 の Mac の Chrome で確認）
+
 ![Luxury Fashion](docs/images/luxury.jpg)
 
 | Natural Beauty | Silk Elegance |

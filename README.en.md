@@ -4,6 +4,8 @@
 
 A real-time artwork that draws feet, skin, nails, hosiery, shoes and jewelry using only mathematics, shaders and GPU physics. It uses no 3D models, no image textures and no canned animation.
 
+**[Try it in your browser](https://kumi0708.github.io/foot-aesthetics/)** (needs a browser with WebGPU; checked in Chrome on an M2 Mac)
+
 ![Luxury Fashion](docs/images/luxury.jpg)
 
 | Natural Beauty | Silk Elegance |
