@@ -23,7 +23,7 @@ for (const [name, shoe, limit] of CASES) test(`${name} の着脱で、足が靴�
 });
 test('10cm を超えるヒールでも、革がすねを登らない', async () => {
   for (const [type, heel] of [['stiletto', 12], ['openToe', 11]] as const) {
-    const p = await g.shot({ view: [-60, 16, 30, 0, 9, 8, 26], sim: 1, frames: 6, params: { shoe: pair({ type, heel, strap: 0.5 }), motion: { mode: 'stand' } } });
+    const p = await g.shot({ view: [-60, 16, 30, 0, 9, 8, 26], sim: 1, frames: 6, params: { shoe: pair({ type, heel, strap: 0.5 }), motion: { mode: 'neutral' } } });
     // 斜め横から見て、足首の前側(画面の右上)に黒い革が写らない。踵の革は左半分に写る
     const dark = p.filter((v, i) => i < 2048 && i % 64 >= 36 && v < 45).length; console.log(`  ${type} ${heel}cm: すねの黒い画素 ${dark}/896`); assert.ok(dark < 12, `黒い画素 ${dark}`);
   }

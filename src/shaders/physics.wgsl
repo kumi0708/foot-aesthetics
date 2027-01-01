@@ -27,22 +27,46 @@ struct Goal { piv: f32,
 
 var<workgroup> B: array<Body, 27>;
 var<private> GS: array<Body, 6>;
-const GAIT_T = 1.2;      // 歩行の1周期(秒)。physics.ts の GAIT と同じ値
-const STRIDE = 62.0;     // 1周期で進む距離(cm)
+const GAIT_T = 1.25;     // 歩行の1周期(秒)。physics.ts の GAIT と同じ値
+const STRIDE = 80.0;     // 1周期で進む距離(cm)
+const WALKV = 1.2e-5;     // 歩行中の脛骨の上下の柔らかさ。足底は軌道どおりに床へ着くので、荷重で沈む分だけを許す
+const STANCE = 0.62;     // 足が床に着いている割合
 
 fn ease(x: f32) -> f32 { let t = sat(x); return t * t * t * (t * (6.0 * t - 15.0) + 10.0); }
 fn wave(x: f32) -> f32 { return 0.5 - 0.5 * cos(x * TAU); }
 
 // 区間 [a, b] で 0 → 1 へ、始まりと終わりの速さと加速度が 0 になるように進む
 fn seg(t: f32, a: f32, b: f32) -> f32 { return ease((t - a) / (b - a)); }
-// 周期の中の10点を滑らかにつなぐ(角度は度)
-fn gait(k: array<f32, 10>, ph: f32) -> f32 {
-  var t = k; let x = fract(ph) * 10.0; let i = i32(floor(x)); let u = x - f32(i);
-  let a = t[(i + 9) % 10]; let b = t[i % 10]; let c = t[(i + 1) % 10]; let d = t[(i + 2) % 10];
-  return 0.5 * (2.0 * b + (c - a) * u + (2.0 * a - 5.0 * b + 4.0 * c - d) * u * u + (3.0 * b - a - 3.0 * c + d) * u * u * u);
+// --- 歩行の足底の転がり。ベクトルは (高さ, 前後) ---
+fn rot2(r: vec2f, a: f32) -> vec2f { let c = cos(a); let s = sin(a); return vec2f(r.x * c - r.y * s, r.x * s + r.y * c); }
+// 足底の傾き(踵が上がる向きが正)。踵でやわらかく着き、平らに載せ、踵を高く上げて送り出す
+fn walkTilt(ph: f32) -> f32 {
+  let x = fract(ph); return (-9.0 * (1.0 - seg(x, 0.0, 0.14)) + 62.0 * seg(x, 0.30, 0.665) - 71.0 * seg(x, 0.62, 0.965)) * DEG;
+}
+// 転がる円の中心。靴では、前底と、ヒールの先端の小さな丸みが床に触れる。中心の高さが半径になる
+fn walkBall(flat: f32) -> vec2f { return vec2f(1.2, 16.6); }
+fn walkHeel(flat: f32) -> vec2f { return mix(vec2f(2.6, 2.8), vec2f(0.5, 16.2 - 13.4 * cos(flat)), sat(flat * 8.0)); }
+// 平らに載せた時の足関節。ヒールの高さに応じて母趾球を支点に立つ
+fn walkFlat(flat: f32) -> vec2f { let b = vec2f(1.0, 16.4); return b + rot2(vec2f(6.6, 5.6) - b, flat); }
+fn walkRoll(tilt: f32, flat: f32, base: vec2f) -> vec2f {
+  let C = select(walkBall(flat), walkHeel(flat), tilt < 0.0); return C + rot2(base - C, tilt) + vec2f(0.0, C.x * tilt);
 }
 // 趾先が床をこすらないために必要な、母趾球の高さ
 fn toeClear(tilt: f32, m: f32) -> f32 { return 5.4 * sin(clamp(tilt - m, 0.0, 1.5)); }
+
+// モデル立ち。r = 0 は体重をのせてまっすぐ伸ばす脚、1 はひざをゆるめて踵を浮かせ、もう一方へ寄せる脚。
+// すねが内外へ傾く分は足部で打ち消し、足底を床と平行に保つ
+// 高いヒールでは趾がすでに反っているので、踵をさらに上げる量を控える
+fn modelPose(f: u32, g0: Goal, r: f32, w: f32) -> Goal {
+  let high = sat(mo.shoe[f].x / 9.0) * step(0.5, mo.shoe[f].w) * sat(mo.shoe[f].z);
+  var g = g0; let tilt = mix(0.50, 0.06, high) * r * w;
+  g.pitch = mix(-0.015, 0.25, r) * w; g.ankle = tilt - g.pitch; g.roll = mix(0.018, -0.055, r) * w; g.inv = g.roll;
+  g.leg = vec3f(mix(0.5, 1.7, r), 0.0, mix(-1.0, 4.2, r)) * w; g.load = mix(1.0, mix(1.5, 0.3, r), w);
+  // 入れ替わる途中は左右のすねが並ぶので、少し開いてふくらはぎどうしをよける
+  let mid = 4.0 * r * (1.0 - r) * w; g.leg.x -= 1.0 * mid; g.roll += 0.02 * mid; g.inv = g.roll;
+  for (var i = 0; i < 5; i++) { g.pip[i] = -0.05 * r * w; }
+  return g;
+}
 
 // 動作ごとの目標。時刻は CPU が速さを掛けて積み上げた位相(秒)で、動作を選んだ時に 0 から始まる
 fn goalFor(f: u32) -> Goal {
@@ -50,7 +74,8 @@ fn goalFor(f: u32) -> Goal {
   let t = mo.time; let a = mo.amount; let mode = u32(mo.mode);
   let s0 = f32(f); let mir = select(1.0, -1.0, f == 1u);   // 左足は鏡像なので、世界の左右を足の内外へ直す
   g.load = 1.0; g.piv = 1.0;
-  if (mode == 1u) { g.ankle = 58.0 * DEG * a; g.inv = 0.05 * a; }
+  if (mode == 0u) { g = modelPose(f, g, s0, a); }   // 大きさには、着脱の時に揃えて立つための度合いが入る
+  else if (mode == 1u) { g.ankle = 58.0 * DEG * a; g.inv = 0.05 * a; }
   else if (mode == 2u) {
     // 重心を前へ移してから上がり、上で保ち、上がる時よりゆっくり降ろす。左右はわずかにずれる
     let c = fract((t - 0.05 * s0) / 4.6) * 4.6; let up = seg(c, 0.35, 1.55) - seg(c, 2.25, 4.0);
@@ -80,32 +105,48 @@ fn goalFor(f: u32) -> Goal {
     for (var i = 0; i < 5; i++) { g.mtp[i] = 0.13 * g.spread; g.pip[i] = 0.06 * g.spread; }
   }
   else if (mode == 6u) {
-    // 歩行: すねと足底の傾きは、平地歩行の計測で知られる推移に沿わせる(周期の0=踵接地, 0.62=離地)。
-    // 床が後ろへ流れる座標で解くので、立脚中の足は床と同じ速さで下がる
-    let ph = fract(t / GAIT_T + 0.5 * s0 + 0.28); let w = mo.gait; let k = (0.45 + 0.55 * a) * w; let L = STRIDE * a * w;
-    let shin = gait(array<f32, 10>(-15.0, -8.0, -1.0, 6.0, 12.0, 21.0, 36.0, 41.0, 20.0, -7.0), ph) * DEG * k;
-    let tilt = gait(array<f32, 10>(-17.0, -2.0, 0.0, 0.0, 2.0, 15.0, 45.0, 55.0, 25.0, -8.0), ph) * DEG * k;
-    g.pitch = shin; g.ankle = tilt - shin;
-    let st = 0.62; var m = tilt * 0.95;
-    if (ph < st) { g.leg.z = L * (0.30 - ph); }
+    // 歩行。足底の傾きから、踵と母趾球が床を転がる時の足関節の位置を求める。足底が平らな間は傾きの速さが 0 なので、
+    // 支点が踵から母趾球へ移っても速さは折れない。遊脚は、離地と接地の位置・速さ・加速度につないだ5次の曲線で運ぶ。
+    // 接地の瞬間の足は、高さも前後も床と同じ速さになっている
+    let ph = fract(t / GAIT_T + 0.5 * s0 + 0.28); let w = mo.gait; let k = (0.45 + 0.55 * a) * w; let L = STRIDE * k;
+    let sh = mo.shoe[f]; let H = select(0.0, sh.x, sh.w > 0.5) * sh.z; let tall = sat(H / 12.0);
+    let kt = k * mix(1.0, 0.52, tall); let flat = asin(sat(H / 13.4));
+    let base = walkFlat(flat);
+    let tilt = walkTilt(ph) * kt; var at: vec2f;
+    if (ph < STANCE) { at = walkRoll(tilt, flat, base) + vec2f(0.0, L * (0.30 - ph)); }
     else {
-      let u = (ph - st) / (1.0 - st); let v = -(1.0 - st); let u3 = u * u * u;
-      let h0 = 1.0 - u3 * (10.0 - 15.0 * u + 6.0 * u * u);
-      // 位置と速さを、離地の直前と接地の直後につなぐ
-      g.leg.z = L * ((0.30 - st) * h0 + 0.30 * (1.0 - h0) + v * (u - u3 * (6.0 - 8.0 * u + 3.0 * u * u)) + v * (-u3 * (4.0 - 7.0 * u + 3.0 * u * u)));
-      g.leg.x = -0.5 * w * sin(PI * u) * sin(PI * u);
-      m = mix(m, 0.20 * k, ease(u * 1.6));
-      g.lift = w * (1.5 + 0.9 * a) * sq(4.0 * u * (1.0 - u)) * 0.9 + toeClear(tilt, m);
+      let d = 0.004; let sw = 1.0 - STANCE; let u = (ph - STANCE) / sw;
+      let t0 = walkTilt(STANCE - d) * kt; let t1 = walkTilt(STANCE) * kt; let t2 = walkTilt(STANCE + d) * kt;
+      let v = (t2 - t0) / (2.0 * d) * sw; let acc = (t2 - 2.0 * t1 + t0) / (d * d) * sw * sw;
+      // 転がる円の中心から見た足関節。傾きで1回・2回微分すると、離地の速さと加速度になる
+      let C = walkBall(flat); let r = rot2(base - C, t1);
+      let p0 = walkRoll(t1, flat, base) + vec2f(0.0, L * (0.30 - STANCE));
+      let v0 = vec2f(-r.y, r.x + C.x) * v + vec2f(0.0, -L * sw); let a0 = vec2f(-r.y, r.x + C.x) * acc - r * v * v;
+      let p1 = walkRoll(walkTilt(0.0) * kt, flat, base) + vec2f(0.0, L * 0.30); let v1 = vec2f(0.0, -L * sw);
+      let u2 = u * u; let u3 = u2 * u; let u4 = u3 * u; let u5 = u4 * u;
+      let e = 4.0 * u * (1.0 - u);
+      at = p0 * (1.0 - 10.0 * u3 + 15.0 * u4 - 6.0 * u5) + v0 * (u - 6.0 * u3 + 8.0 * u4 - 3.0 * u5) + a0 * (0.5 * u2 - 1.5 * u3 + 1.5 * u4 - 0.5 * u5)
+        + v1 * (-4.0 * u3 + 7.0 * u4 - 3.0 * u5) + p1 * (10.0 * u3 - 15.0 * u4 + 6.0 * u5) + vec2f((3.6 + 1.0 * tall) * w * e * e * e + 1.7 * w * (seg(ph, 0.625, 0.715) - seg(ph, 0.76, 0.96)), 0.0);
     }
-    for (var i = 0; i < 5; i++) { g.mtp[i] = m - max(tilt, 0.0) * 0.92; }
-    g.load = mix(1.0, gait(array<f32, 10>(0.35, 1.1, 1.05, 0.9, 1.0, 1.15, 0.35, 0.0, 0.0, 0.0), ph), w);
-    g.inv = gait(array<f32, 10>(3.0, -2.5, -3.0, -2.0, 0.0, 3.0, 5.0, 3.0, 2.0, 3.0), ph) * DEG * k;
-    g.roll = 0.03 * w * cos((ph - 0.31) * TAU);
+    // 立っている時の足関節からのずれとして渡す
+    g.piv = 0.0; g.lift = at.x - base.x; g.leg.z = at.y - base.y;
+    let c1 = ph * TAU;
+    let shin = (10.5 - 19.12 * cos(c1) - 13.59 * sin(c1) - 7.44 * cos(2.0 * c1) + 6.02 * sin(2.0 * c1) + 1.22 * cos(3.0 * c1) + 1.83 * sin(3.0 * c1)) * 0.95 * DEG * k;
+    g.pitch = shin; g.ankle = tilt - shin;
+    // 趾は離地まで床に残り、力を抜いて戻る
+    let re = seg(ph, 0.64, 0.84); let m = 0.98 * max(tilt, 0.0) * (1.0 - re) + 9.0 * DEG * k * re * (1.0 - seg(ph, 0.84, 1.0));
+    for (var i = 0; i < 5; i++) { g.mtp[i] = m; g.pip[i] = -0.07 * k * seg(ph, 0.5, 0.68) * (1.0 - seg(ph, 0.72, 0.95)); }
+    // 一本の線の上へ足を運ぶ。遊脚は相手の足首をよけて外を回り、ひざは寄せたまま。すねが内外へ傾く分は足部で打ち消し、足底を床と平行に保つ
+    let out = mix(mo.grabF.w, mix(2.5, 5.5, seg(ph, 0.62, 0.81) - seg(ph, 0.80, 0.99)), w);
+    g.leg.x = mo.grabF.w - out;
+    g.roll = mix(0.0, clamp((4.5 - out) / 36.0, -0.06, 0.06), w);
+    g.inv = g.roll + 3.5 * DEG * k * (seg(ph, 0.60, 0.74) - seg(ph, 0.98 - 0.16, 1.0));
+    let on = seg(ph, 0.0, 0.16) - seg(ph, 0.44, 0.62); g.load = mix(1.0, 0.9 * on, w);
+    g.lift -= 0.22 * on * w;   // 体重で足底がわずかに沈み、床に落ち着く
   } else if (mode == 7u) {
-    // 重心の移動: 体は左右の同じ側へ傾き、荷重の抜けた足は踵が浮く
-    let w = sin(t * 0.2 * TAU) * a; let x = w * mir;   // x > 0 で体が内側へ寄り、この足の荷重が抜ける
-    g.load = 1.0 - 0.8 * x; g.leg.x = 0.7 * x; g.roll = -0.055 * x; g.inv = -0.04 * x;
-    let up = ease((x - 0.15) / 0.85); g.ankle = 0.42 * up; g.pitch = 0.06 * up;
+    // 重心の移動: モデル立ちの支える脚を、左右で静かに入れ替える。片方のひざがゆるみ切る前に、もう一方が伸び始める
+    let c = fract(t / 7.0) * 7.0; let m = seg(c, 0.9, 3.1) - seg(c, 4.4, 6.6);
+    g = modelPose(f, g, select(m, 1.0 - m, f == 1u), 0.45 + 0.55 * a);
   } else if (mode == 8u) {
     // バレエのタンデュ: 踵から母趾球へ床を押して前へ滑らせ、甲と趾を伸ばし、同じ道を戻る。左右交互
     let c = fract(t / 13.0 + 0.5 * s0) * 13.0;
@@ -114,7 +155,7 @@ fn goalFor(f: u32) -> Goal {
     let m = mix(tilt * 0.95, -0.26 * a, seg(ext, 0.35, 1.0)); g.leg.z = 8.5 * ext * a; g.leg.x = 0.8 * ext * a; g.inv = -0.05 * ext * a;
     g.lift = toeClear(tilt, m) * 0.97 + 0.5 * ext * a; g.load = 1.0 - seg(c, 0.5, 1.5) + seg(c, 5.3, 6.4);
     for (var i = 0; i < 5; i++) { g.mtp[i] = m - tilt * 0.92; g.pip[i] = -0.10 * ext * a; }
-  } else if (mode == 9u) {
+  } else if (mode == 9u) {   // 10 は両足をそろえて立つ
     g.ankle = mo.man.x + mo.man.w * 0.95; g.spread = mo.man.z; g.leg.x = mo.man2.x * 1.5 * mir;
     g.load = 1.0 + 0.7 * mo.man2.x * mir;
     for (var i = 0; i < 5; i++) { g.mtp[i] = max(-mo.man.y, 0.0) * 0.6 - max(mo.man.y, 0.0) * 0.15; g.pip[i] = -max(mo.man.y, 0.0); }
@@ -136,7 +177,7 @@ fn unpackGoal(v: array<vec4f, 6>) -> Goal {
   return g;
 }
 fn blendGoal(f: u32, raw: Goal, keep: bool) -> Goal {
-  let r = packGoal(raw); var o = r; let y = 1.3862944 / SWITCH_HL; let e = exp(-y * mo.dt); let old = mo.man2.y < 0.5;
+  let r = packGoal(raw); var o = r; let y = 1.3862944 / mix(SWITCH_HL, 0.30, sat(mo.gait * 1.5)); let e = exp(-y * mo.dt); let old = mo.man2.y < 0.5;
   for (var i = 0u; i < 6u; i++) {
     var S = bodies[2u * NB + f * 6u + i]; let lim = select(vec4f(0.08), select(vec4f(0.6), vec4f(0.15), i == 2u), i == 0u || i == 2u);
     if (!old) { S = Body(r[i], vec4f(0.0), vec4f(0.0), vec4f(0.0)); }
@@ -216,10 +257,11 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) k: u
   let sh = mo.shoe[f];
   // 靴を履いている間は、中底の傾斜に合わせて足関節の目標を底屈側へずらす
   let heelA = select(0.0, asin(sat(sh.x / 13.4)), sh.w > 0.5);
-  g.ankle = max(g.ankle, g.ankle * 0.45 + heelA * step(0.5, sh.w));
+  // 歩行の足関節は、靴の傾斜を足すだけで床と合う
+  g.ankle = mix(max(g.ankle, g.ankle * 0.45 + heelA * step(0.5, sh.w)), g.ankle + heelA, mo.gait);
   if (sh.w > 0.5 && sh.z > 0.9) {
     // 趾は底より下へは曲げられず、甲革や鼻緒に押さえられた靴では反りと曲げも小さくなる
-    let k = select(1.0, 0.35, sh.w > 1.5);
+    let k = mix(select(1.0, 0.35, sh.w > 1.5), 1.0, mo.gait);
     for (var i = 0; i < 5; i++) { g.mtp[i] = max(g.mtp[i] * k, -0.04); if (sh.w > 1.5) { g.pip[i] *= 0.6; } }
   }
   var worn = sh.z;
@@ -310,7 +352,7 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) k: u
       // 脛骨の仮想駆動。立脚中の上下は弱く保持し、荷重を足に受けさせる
       if (k == 0u) {
         let d = legGoal - B[0].p.xyz; let im = B[0].p.w;
-        let kv = mix(6e-7, 7e-4, sat(g.load)); let kh = mix(6e-7, 6e-6, sat(g.load));
+        let kv = mix(mix(6e-7, 7e-4, sat(g.load)), WALKV, mo.gait); let kh = mix(mix(6e-7, 6e-6, sat(g.load)), 4e-7, mo.gait);
         let al = vec3f(kh, kv, kh) * ih2;
         B[0].p += vec4f(d * im / (im + al), 0.0);
         let dq = qmul(qLeg, qinv(B[0].q)); let e = 2.0 * dq.xyz * sign(dq.w + 1e-9);

@@ -32,6 +32,7 @@ import textileSrc from '../shaders/textile.wgsl?raw';
 import shoeSrc from '../shaders/shoe.wgsl?raw';
 import shoeGeoSrc from '../shaders/shoegeo.wgsl?raw';
 import shoeSampleSrc from '../shaders/shoesample.wgsl?raw';
+import legBakeSrc from '../shaders/legbake.wgsl?raw';
 import shoeBakeSrc from '../shaders/shoebake.wgsl?raw';
 import shoeCoarseSrc from '../shaders/shoecoarse.wgsl?raw';
 import shoeRelaxSrc from '../shaders/shoerelax.wgsl?raw';
@@ -56,7 +57,9 @@ import { defaultState, type State } from '../core/state.ts';
 import { CLOTH_NODES, Physics, SOFT_NODES } from './physics.ts';
 import { buildSkeleton, schedule, SKEL_VEC4 } from '../anatomy/skeleton.ts';
 
-export const VOL = { cnx: 32, cny: 84, cnz: 72, vox: 0.1 };
+/** ひざ下までの下腿の距離場(0.2cm 間隔) */
+const LEG = [60, 172, 76] as const;
+export const VOL = { cnx: 32, cny: 72, cnz: 72, vox: 0.1 };
 export const FrameLayout = new StructLayout('Frame', {
   viewProj: 'mat4x4f', invViewProj: 'mat4x4f', prevViewProj: 'mat4x4f',
   camPos: 'vec4f', camR: 'vec4f', camU: 'vec4f', camF: 'vec4f',
@@ -107,7 +110,7 @@ export class Engine {
   private lookAge = 0;
   frameIndex = 0;
   adapterInfo = '';
-  private k!: Record<'bakeOpen' | 'bakefineOpen' | 'bake' | 'bakefine' | 'finalize' | 'temporal' | 'atrous' | 'sss' | 'composite' | 'bloom' | 'dof' | 'taau' | 'shoebake' | 'shoeblur' | 'shoecoarse' | 'shoerelax', Kernel>;
+  private k!: Record<'bakeOpen' | 'bakefineOpen' | 'bake' | 'bakefine' | 'finalize' | 'temporal' | 'atrous' | 'sss' | 'composite' | 'bloom' | 'dof' | 'taau' | 'shoebake' | 'shoeblur' | 'shoecoarse' | 'shoerelax' | 'legbake', Kernel>;
   private post!: { kernel: Kernel; pipeline: GPURenderPipeline };
   buf: Record<string, GPUBuffer> = {};
   private vol!: Record<string, GPUTexture>;
@@ -179,7 +182,7 @@ export class Engine {
     this.ctx = this.canvas.getContext('webgpu')!;
     this.ctx.configure({ device: d, format: fmt, alphaMode: 'opaque' });
     this.timer = new GpuTimer(d);
-    const consts = `const CNX = ${VOL.cnx}u; const CNY = ${VOL.cny}u; const CNZ = ${VOL.cnz}u; const VOX = ${VOL.vox};\n// ジュエリーのバッファ配置\nconst JN = 64u; const JS = 72u; const JRING = 432u;\n`;
+    const consts = `const CNX = ${VOL.cnx}u; const CNY = ${VOL.cny}u; const CNZ = ${VOL.cnz}u; const VOX = ${VOL.vox};\n// ジュエリーのバッファ配置\nconst LVOX = 0.2; const LDIM = vec3u(${LEG.join('u, ')}u); const LEXT = vec3f(LDIM) * LVOX; const LEG0 = vec3f(-6.0, 12.5, -3.4);\nconst LCUT = 13.5; const LTOP = 46.3; const LEGCLOTH = 0.03;\nconst JN = 64u; const JS = 72u; const JRING = 432u;\n`;
     const heavy = [common, consts, FrameLayout.wgsl, ShapeLayout.wgsl, LookLayout.wgsl, softSampleSrc, footSrc, shoeSampleSrc, shoeGeoSrc]; const head = ['const SHOE_OPEN = true;\n', ...heavy], worn = ['const SHOE_OPEN = false;\n', ...heavy];
     // 靴の木型は、履いて落ち着いた時点の姿勢から取る
     const lastHead = worn.map((x) => (x === footSrc ? x.replaceAll('pose[', 'poseShoe[') : x));
@@ -212,7 +215,8 @@ export class Engine {
       lib.compute('shoerelax', [...lastHead, shoeRelaxSrc], ['main']),
       lib.render('post', [common, FrameLayout.wgsl, LookLayout.wgsl, postSrc], fmt),
     ]);
-    this.k = { bakeOpen, bakefineOpen, bake, bakefine, finalize, temporal, atrous, sss, composite, bloom, dof, taau, shoebake, shoeblur, shoecoarse, shoerelax };
+    const legbake = await lib.compute('legbake', [common, consts, ShapeLayout.wgsl, softSampleSrc, footSrc, legBakeSrc], ['main']);
+    this.k = { legbake, bakeOpen, bakefineOpen, bake, bakefine, finalize, temporal, atrous, sss, composite, bloom, dof, taau, shoebake, shoeblur, shoecoarse, shoerelax };
     this.post = post;
     const mk = (size: number, usage: number) => d.createBuffer({ size, usage: usage | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
     const S = GPUBufferUsage.STORAGE, U = GPUBufferUsage.UNIFORM;
@@ -234,6 +238,7 @@ export class Engine {
     this.view.coarseT = this.vol.coarse.createView(); this.view.fineT = this.vol.fine.createView();
     this.vol.shoe = v3(SHOE_DIM[0] * 2, SHOE_DIM[1], SHOE_DIM[2], 'rgba16float'); this.view.shoeT = this.vol.shoe.createView();
     this.vol.shoeC = v3(SHOE_DIM[0] / 2, SHOE_DIM[1] / 4, SHOE_DIM[2] / 4, 'rgba16float'); this.view.shoeC = this.vol.shoeC.createView();
+    this.vol.leg = v3(LEG[0], LEG[1], LEG[2]); this.view.legT = this.vol.leg.createView();
     this.lin = d.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     // 骨格の拘束を同時に解ける段に分け、定数としてシェーダーへ渡す(段分けは骨のつながりだけで決まり、寸法に依らない)
     const pairs = buildSkeleton(buildFootShape(defaultState().anatomy)).pairs;
@@ -262,6 +267,9 @@ export class Engine {
       this.device.queue.writeBuffer(this.buf.shape!, 0, w.data);
       this.device.queue.writeBuffer(this.buf.tab!, 0, this.shape.tables as Float32Array<ArrayBuffer>);
       this.device.queue.writeBuffer(this.buf.skel!, 0, buildSkeleton(this.shape).data);
+      const enc = this.device.createCommandEncoder(), lp = enc.beginComputePass({ label: 'legbake' });
+      lp.setPipeline(this.k.legbake.pipes.main!); lp.setBindGroup(0, this.k.legbake.bind({ ...this.buf, legOut: this.view.legT! }));
+      lp.dispatchWorkgroups(LEG[0] / 4, LEG[1] / 4, LEG[2] / 4); lp.end(); this.device.queue.submit([enc.finish()]);
       this.physics.reset();
       const p = restPose(this.shape);
       for (const b of ['pose', 'posePrev', 'poseShoe']) for (const f of [0, 1]) this.device.queue.writeBuffer(this.buf[b]!, f * POSE_FLOATS * 4, p);
@@ -291,7 +299,7 @@ export class Engine {
   private refitShoes(s: State) {
     this.dirty = true; this.stillFrames = 0;
     if (s.shoe.every((x) => x.type === 'none')) { this.physics.run(s, 1); return; }
-    const calm: State = { ...s, motion: { ...s.motion, mode: 'stand', timeScale: 1, paused: false } };
+    const calm: State = { ...s, motion: { ...s.motion, mode: 'neutral', timeScale: 1, paused: false } };
     const don = this.physics.don; const t = this.physics.time;
     this.physics.don = [1, 1]; this.physics.reset(); this.physics.fitting = true;
     for (let i = 0; i < 9; i++) this.physics.run(calm, 4);
@@ -404,7 +412,7 @@ export class Engine {
     f.set('lens', [lens, focus, converge ? 1 : 0, dz]);
     const st = s.stance, sc = this.shape.scale;
     // 歩くときは足先を進行方向へ揃える。切り替えで向きが飛ばないよう、少しずつ寄せる
-    this.toeOut += ((s.motion.mode === 'walk' ? 0.25 : 1) - this.toeOut) * (opt.steps ? 1 - Math.exp(-opt.steps / 14) : converge || !this.frameIndex ? 1 : 0);
+    this.toeOut += ((s.motion.mode === 'walk' ? 0 : 1) - this.toeOut) * (opt.steps || opt.moving ? 1 - Math.exp(-(opt.steps ?? 0) / 14) : 1);
     const yaw = (st.yaw * Math.PI * this.toeOut) / 180;
 
     f.set('foot', [-st.gap / 2, st.stagger, -yaw, 1], 0); f.set('foot', [st.gap / 2, -st.stagger, yaw, -1], 1);
@@ -425,7 +433,7 @@ export class Engine {
       p.setPipeline(k.pipes[entry]!); p.setBindGroup(0, k.bind(res)); p.dispatchWorkgroups(x, y, z); p.end();
     };
     const gx = Math.ceil(w / 8), gy = Math.ceil(h / 8);
-    const vols = { coarseT: V.coarseT!, fineT: V.fineT!, shoeT: V.shoeT!, shoeC: V.shoeC!, lin: this.lin };
+    const vols = { coarseT: V.coarseT!, fineT: V.fineT!, shoeT: V.shoeT!, shoeC: V.shoeC!, legT: V.legT!, lin: this.lin };
     // 動作中に粗く更新した距離場は、止まった最初のフレームで描き直す
     if (this.coarseShape && !opt.steps && !opt.moving) { this.coarseShape = false; this.dirty = true; }
     // 見えないブロックは粗いままなので、形が止まっていても視点が動けば更新し直す
@@ -467,7 +475,7 @@ export class Engine {
     if (!converge) {
       run('temporal', this.k.temporal, 'main', { ...B, ...G, gAp, gNp, curD: D, curS: S, hisD: V[`hD${prv}`]!, hisS: V[`hS${prv}`]!, outD: V[`hD${cur}`]!, outS: V[`hS${cur}`]! }, gx, gy);
       D = V[`hD${cur}`]!; S = V[`hS${cur}`]!;
-      for (let j = 0; j < (opt.moving ? 2 : 3); j++) {
+      for (let j = 0; j < 3; j++) {
         const o = j & 1;
         run('atrous', this.k.atrous, 'main', { ...B, ap: opt.steps && !j ? B.apS! : B[`ap${j}`]!, ...G, inD: D, inS: S, outD: V[`fD${o}`]!, outS: V[`fS${o}`]! }, gx, gy);
         D = V[`fD${o}`]!; S = V[`fS${o}`]!;

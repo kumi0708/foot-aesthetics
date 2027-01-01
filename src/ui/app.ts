@@ -27,6 +27,19 @@ const TOES = ['親', '2', '3', '4', '小'];
 const NAIL_COLORS = ['#b3202e', '#6e0f1f', '#d9a3a0', '#f1c9bd', '#c7455f', '#e8745e', '#2a2430', '#1f3a5f', '#d8b98c', '#f4eee6'];
 const SLOTS = 'foot-aesthetics.presets';
 
+/** スマホ用の画面構成にする条件。横向きの電話も含める */
+const PHONE = matchMedia('(max-width: 820px), (max-height: 520px) and (pointer: coarse)');
+/** スマホの画面下に常に並べる動作 */
+const MOVES: [string, string][] = [['stand', 'モデル立ち'], ['walk', '歩く'], ['weightShift', '重心移動'], ['heelRaise', 'かかと上げ'], ['pointe', 'バレエ風'], ['ankleCircle', '足首回し'], ['tiptoe', 'つま先立ち'], ['toeCurl', '足指の曲げ'], ['toeSpread', '足指を開く']];
+/** 操作画面が覆っている幅と高さ(px)。被写体を残りの中央へ寄せるのに使う */
+export function uiInsets(): { l: number; r: number; b: number } {
+  if (!PHONE.matches) return { l: 172, r: 326, b: 60 };
+  const ui = document.querySelector<HTMLElement>('#ui'), nav = ui?.querySelector('nav')?.offsetHeight ?? 0, open = ui?.classList.contains('sheet');
+  const panel = ui?.querySelector<HTMLElement>('.panel');
+  if (innerWidth > innerHeight) return { l: 0, r: open ? panel?.offsetWidth ?? 0 : 0, b: nav + (open ? 0 : ui?.querySelector<HTMLElement>('.chips')?.offsetHeight ?? 0) };
+  return { l: 0, r: 0, b: nav + (open ? panel?.offsetHeight ?? 0 : ui?.querySelector<HTMLElement>('.chips')?.offsetHeight ?? 0) };
+}
+
 export class App {
   readonly root: HTMLElement;
   private panel = h('aside', { className: 'panel glass' });
@@ -48,18 +61,46 @@ export class App {
     this.cmpB = b('前後を比較', () => void this.compare(), '今の画を残し、変更後と並べる'); this.pauseB = b('一時停止', () => st.set('motion.paused', !st.state.motion.paused), 'スペースキー');
     const nav = h('nav', { className: 'glass', role: 'tablist', 'aria-label': 'スタジオ' });
     for (const s of STUDIOS) {
-      const n = h('button', { type: 'button', role: 'tab', onclick: () => { if (this.cur === s && innerWidth <= 820) this.panel.classList.toggle('closed'); else { this.panel.classList.remove('closed'); this.open(s); } } }, h('span', {}, s.name), h('small', {}, s.ja));
+      const n = h('button', { type: 'button', role: 'tab', onclick: () => { const open = this.root.classList.contains('sheet'); if (PHONE.matches && open && this.cur === s) this.sheet(false); else { this.open(s); this.sheet(true); } } }, h('span', {}, s.name), h('small', {}, s.ja));
       this.navs.push(n); nav.append(n);
     }
     this.root.append(
       h('div', { className: 'brand' }, h('h1', {}, 'Foot Aesthetics'), this.hud), nav, this.panel, this.menu,
       h('div', { className: 'bar glass', role: 'toolbar', 'aria-label': '操作' }, this.undoB, this.redoB, h('i'), this.pauseB, this.cmpB, b('プリセット', () => this.presets()), h('i'), b('保存', () => host.action('shot', []), '画面サイズの画像'), b('4K', () => host.action('shot4k', []), '3840×2160の画像'), b('画面のみ', () => this.hide(true), 'Hキーで切り替え'), b('全て初期化', () => { st.reset(); this.toast('初期設定に戻しました。元に戻すで取り消せます'); })),
-      this.toastEl,
+      this.chips, this.quick(b), this.toastEl,
     );
+    this.swipe();
     st.subscribe(() => this.sync());
     addEventListener('keydown', (e) => this.key(e));
     addEventListener('pointerdown', (e) => { if (!this.menu.hidden && !this.menu.contains(e.target as Node) && !(e.target as HTMLElement).closest('.bar')) this.menu.hidden = true; });
-    this.open(innerWidth <= 820 ? STUDIOS[8]! : STUDIOS[8]!);
+    this.open(STUDIOS[8]!);
+  }
+  /** スマホの設定シートを開閉する。パソコンの画面では見た目に影響しない */
+  private sheet(open: boolean) {
+    this.root.classList.toggle('sheet', open); this.root.classList.remove('more'); this.panel.style.transform = ''; this.sync();
+    if (open && PHONE.matches) this.navs[STUDIOS.indexOf(this.cur)]?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+  }
+  private chips = h('div', { className: 'chips', role: 'group', 'aria-label': '動き' }, ...MOVES.map(([id, label]) => h('button', { type: 'button', className: 'glass', value: id, onclick: () => { this.host.store.set('motion.mode', id); if (this.host.store.state.motion.paused) this.host.store.set('motion.paused', false); } }, label)));
+  private playB!: HTMLButtonElement;
+  /** スマホの右上に置く、よく使う操作 */
+  private quick(b: (label: string, f: () => void, title?: string) => HTMLButtonElement) {
+    this.playB = b('停止', () => this.pauseB.click());
+    const more = b('メニュー', () => this.root.classList.toggle('more'));
+    // 一覧から選んだら閉じる。外側を押した時も閉じる
+    addEventListener('click', (e) => { if (e.target !== more) this.root.classList.remove('more'); });
+    // 画面のみの表示は、画面を軽く押すと戻る
+    let at: [number, number] = [0, 0];
+    document.querySelector('#view')!.addEventListener('pointerdown', (e) => { at = [(e as PointerEvent).clientX, (e as PointerEvent).clientY]; });
+    document.querySelector('#view')!.addEventListener('click', (e) => { const p = e as MouseEvent; if (PHONE.matches && this.root.classList.contains('hidden') && Math.hypot(p.clientX - at[0], p.clientY - at[1]) < 8) this.hide(false); });
+    return h('div', { className: 'quick' }, this.playB, b('保存', () => this.host.action('shot', [])), more);
+  }
+  /** シートの見出しを下へ引くと閉じる */
+  private swipe() {
+    let y0 = -1;
+    this.panel.addEventListener('pointerdown', (e) => { const t = e.target as HTMLElement; if (PHONE.matches && innerWidth <= innerHeight && t.closest('header') && !t.closest('button')) { y0 = e.clientY; this.panel.setPointerCapture(e.pointerId); } });
+    this.panel.addEventListener('pointermove', (e) => { if (y0 >= 0) this.panel.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; });
+    const end = (e: PointerEvent) => { if (y0 < 0) return; const d = e.clientY - y0; y0 = -1; if (d > 60) this.sheet(false); else this.panel.style.transform = ''; };
+    this.panel.addEventListener('pointerup', end); this.panel.addEventListener('pointercancel', end);
   }
   private key(e: KeyboardEvent) {
     const t = e.target as HTMLElement;
@@ -84,7 +125,7 @@ export class App {
   open(s: Studio) {
     this.cur = s; this.syncs = [];
     this.navs.forEach((n, i) => n.setAttribute('aria-selected', String(STUDIOS[i] === s)));
-    const head = h('header', {}, h('h2', {}, s.name, h('small', {}, s.ja)));
+    const head = h('header', {}, h('h2', {}, s.name, h('small', {}, s.ja)), h('button', { type: 'button', className: 'close', 'aria-label': '設定を閉じる', onclick: () => this.sheet(false) }, '閉じる'));
     if (s.side) {
       const seg = h('div', { className: 'seg', role: 'group', 'aria-label': '対象の足' });
       ([['両足', [0, 1]], ['右足', [0]], ['左足', [1]]] as const).forEach(([l, v]) => seg.append(h('button', { type: 'button', 'aria-pressed': String(this.sides.join() === v.join()), onclick: () => { this.sides = [...v]; this.open(s); } }, l)));
@@ -111,7 +152,8 @@ export class App {
   private sync() {
     const st = this.host.store;
     this.undoB.disabled = !st.canUndo; this.redoB.disabled = !st.canRedo;
-    this.pauseB.setAttribute('aria-pressed', String(st.state.motion.paused));
+    this.pauseB.setAttribute('aria-pressed', String(st.state.motion.paused)); this.playB.textContent = st.state.motion.paused ? '再生' : '停止';
+    for (const c of this.chips.children) c.setAttribute('aria-pressed', String((c as HTMLButtonElement).value === st.state.motion.mode));
     for (const f of this.syncs) f();
   }
   private control(c: Ctl): HTMLElement {

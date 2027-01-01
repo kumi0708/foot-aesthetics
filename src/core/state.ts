@@ -13,7 +13,7 @@ export const ANKLET_TYPE = ['none', 'slim', 'double', 'rope', 'diamond', 'pearl'
 export const METAL = ['gold', 'silver', 'rose', 'platinum', 'black'] as const;
 export const CHARM = ['none', 'heart', 'star', 'moon', 'gem', 'butterfly'] as const;
 export const FLOOR = ['marble', 'wood', 'glass', 'cloth', 'paper'] as const;
-export const MOTION = ['stand', 'tiptoe', 'heelRaise', 'ankleCircle', 'toeCurl', 'toeSpread', 'walk', 'weightShift', 'pointe', 'manual'] as const;
+export const MOTION = ['stand', 'tiptoe', 'heelRaise', 'ankleCircle', 'toeCurl', 'toeSpread', 'walk', 'weightShift', 'pointe', 'manual', 'neutral'] as const;
 
 export interface Nail { finish: (typeof NAIL_FINISH)[number]; color: string; color2: string; art: (typeof NAIL_ART)[number]; opacity: number; film: number; rough: number }
 export interface Textile {
@@ -60,7 +60,7 @@ const ring = (): ToeRing => ({ on: false, toe: 1, metal: 'gold', color: '#dfe9ff
 export function defaultState(): State {
   return {
     anatomy: { length: 23.5, width: 1, ankle: 1, arch: 1, toeLength: 1, secondToe: 1, heelRound: 1, toeSpread: 0, tendon: 1.3, asymmetry: 0 },
-    skin: { melanin: 0.27, hemoglobin: 0.42, blush: 1, sss: 1, rough: 0.47, oil: 0.35, pore: 1, wrinkle: 1, vein: 0.6 },
+    skin: { melanin: 0.27, hemoglobin: 0.42, blush: 1, sss: 1, rough: 0.45, oil: 0.45, pore: 1, wrinkle: 1, vein: 0.6 },
     nails: Array.from({ length: 10 }, nail),
     nailShape: { length: 0.12, round: 0.5, thickness: 1, cuticle: 0.5 },
     textile: [textile(), textile()], shoe: [shoe(), shoe()], anklet: [anklet(), anklet()], toeRing: [ring(), ring()],
@@ -68,15 +68,15 @@ export function defaultState(): State {
     motion: { mode: 'stand', amount: 0.7, speed: 1, timeScale: 1, paused: false, ankle: 0, toeFlex: 0, toeSpread: 0, heel: 0, shift: 0 },
     photo: {
       lights: [
-        { az: -62, el: 42, dist: 105, w: 44, h: 40, power: 27, kelvin: 5000 },
-        { az: 70, el: 18, dist: 120, w: 30, h: 60, power: 2.4, kelvin: 6600 },
-        { az: 154, el: 36, dist: 110, w: 60, h: 24, power: 24, kelvin: 5900 },
-        { az: 98, el: 67, dist: 120, w: 74, h: 30, power: 4.5, kelvin: 5800 },
+        { az: -56, el: 34, dist: 110, w: 44, h: 60, power: 25, kelvin: 4750 },
+        { az: 70, el: 18, dist: 120, w: 30, h: 60, power: 3.2, kelvin: 6000 },
+        { az: 176, el: 38, dist: 110, w: 60, h: 34, power: 42, kelvin: 5600 },
+        { az: 98, el: 67, dist: 120, w: 74, h: 30, power: 6, kelvin: 5700 },
       ],
-      envTop: '#cfd6e2', envMid: '#a9a39c', envBot: '#8d7f74', envPower: 0.21,
-      bg: '#dcccbc', bg2: '#7a675a', floor: 'marble', floorColor: '#e2d8ce', floorGloss: 0.45,
+      envTop: '#cfd6e2', envMid: '#a9a39c', envBot: '#b0876c', envPower: 0.12,
+      bg: '#8f7d73', bg2: '#2e2624', floor: 'marble', floorColor: '#b9a698', floorGloss: 0.4,
       exposure: 2.3, kelvin: 6500, fstop: 11, focus: 0, bloom: 0.05, contrast: 1.95, saturation: 1.24, vignette: 0.25, grain: 0.008,
     },
-    stance: { gap: 12.4, yaw: 7, stagger: 0 },
+    stance: { gap: 9.4, yaw: 8, stagger: 0 },
   };
 }

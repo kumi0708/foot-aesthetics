@@ -20,7 +20,7 @@ fn evalFoot(f: u32, p: vec3f) -> vec2f {
     let b = bodyInv(pose[f].bodyQ, pose[f].bodyP, p); let l = legInv(pose[f].legQ, pose[f].legP, p);
     let w = ramp(5.0, 9.0, l.y) * ramp(12.5, 9.5, b.z);
     let c = sockCoord(mix(sockRest(f, b), l, w));
-    h -= clothRead(f, c.x, c.y).x + 0.012;
+    h -= mix(clothRead(f, c.x, c.y).x + 0.012, LEGCLOTH, ramp(LCUT - 2.0, LCUT, l.y));
   }
   // 甲革に触れる部分は、木型の内側まで弾性的に押し込む
   let S = shoeP[f];

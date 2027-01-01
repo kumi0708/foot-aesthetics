@@ -4,16 +4,16 @@ import assert from 'node:assert/strict';
 import { open, pair } from './helper.ts';
 const N = 320; let g: Awaited<ReturnType<typeof open>>;
 before(async () => { g = await open(N); }); after(async () => { await g.close(); assert.deepEqual(g.logs, [], 'コンソールにエラーがない'); });
-const off = (view: number[], shoe: object) => g.pixels({ view, don: 0, donTime: 3.6, sim: 1, frames: 24, params: { shoe: pair(shoe), photo: { fstop: 22, exposure: 3 } } });
+const off = (view: number[], shoe: object) => g.pixels({ view, don: 0, donTime: 4.4, sim: 1, frames: 24, params: { stance: { gap: 12.4, yaw: 7 }, shoe: pair(shoe), photo: { fstop: 22, exposure: 3 } } });
 const luma = (c: number[]) => c[0]! * 0.3 + c[1]! * 0.59 + c[2]! * 0.11;
 /** 画面の横方向 x0〜x1(割合)にある画素のうち、条件に合うものの割合 */
 const share = (p: number[][], x0: number, x1: number, f: (c: number[]) => boolean) => { const a = p.filter((_, i) => i % N >= x0 * N && i % N < x1 * N); return a.filter(f).length / a.length; };
 
 test('履き口の縁は欠けず、なめらかに続く', async () => {
-  for (const [name, shoe] of [['帯なし', { type: 'pumps' }], ['帯あり', { type: 'pumps', strap: 0.8 }]] as const) {
-    // 行ごとに、明るい床から暗い縁へ変わる位置を拾い、その曲がり方の急さを見る
+  for (const [name, shoe] of [['帯なし', { type: 'pumps', material: 'suede' }], ['帯あり', { type: 'pumps', material: 'suede', strap: 0.8 }]] as const) {
+    // 革の照り返しを縁と取り違えないよう、つやのないスエードで形だけを見る。行ごとに、明るい床から暗い縁へ変わる位置を拾い、その曲がり方の急さを見る
     const p = await off([20, 34, 40, 2.2, 9, 7, 4], shoe);
-    const edge = Array.from({ length: N }, (_, y) => { for (let x = 4; x < N; x++) if (luma(p[y * N + x]!) < 95) return x; return N; });
+    const edge = Array.from({ length: N }, (_, y) => { for (let x = 4; x < N; x++) if (luma(p[y * N + x]!) < 70) return x; return N; });
     const bend = Math.max(...edge.slice(8, -8).map((v, i) => Math.abs(edge[i]! + edge[i + 16]! - 2 * v)));
     console.log(`  ${name}: 縁の折れ ${bend} 画素`); assert.ok(bend <= 4, `${name} ${bend}`);
   }

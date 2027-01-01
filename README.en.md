@@ -53,7 +53,7 @@ The CPU handles the page, input, camera, settings and GPU resources. It also reb
 
 ## Shape: a foot as a distance field
 
-The foot is not a polygon mesh. It is a function that returns the distance from any point to the surface. Anatomical cross-sections are lofted together, and toes, nails, ankle bones and tendons are modeled separately. After physics deforms it, only the blocks near the surface are written to a 128×336×288 3D texture per foot (1 mm grid).
+The foot is not a polygon mesh. It is a function that returns the distance from any point to the surface. Anatomical cross-sections are lofted together, and toes, nails, ankle bones and tendons are modeled separately. After physics deforms it, only the blocks near the surface are written to a 128×336×288 3D texture per foot (1 mm grid). The calf up to just below the knee does not deform, so it is baked once to a 2 mm grid whenever the body shape changes.
 
 | ![Section through a foot. Lines are 2.5 mm apart](docs/images/tech/sdf-foot.jpg) | ![The same section in pumps. Black is the shoe](docs/images/tech/sdf-shoe.jpg) |
 |:---:|:---:|
@@ -63,7 +63,11 @@ Red is inside the foot and blue is outside. The outer lines look irregular becau
 
 ## Physics: from bones to cloth on the GPU
 
-No prepared animation is played back. Muscle and tendon forces pull the bones toward a target pose, and soft tissue, cloth, shoes and chains follow. When the motion changes, the previous pose and its speed carry over and blend out in about half a second. In walking, the tilt of the shin and sole follows the well-known pattern of level gait from heel strike to push-off, and a planted foot moves at the speed of the floor.
+No prepared animation is played back. Muscle and tendon forces pull the bones toward a target pose, and soft tissue, cloth, shoes and chains follow. When the motion changes, the previous pose and its speed carry over and blend out in about half a second.
+
+**Walking**: a planted foot rolls over the floor on two rounded surfaces, the heel and the ball. The tilt stops changing while the sole is flat, so the speed does not jump when the pivot moves from heel to ball. The swinging foot follows a fifth-degree curve that matches position, speed and acceleration at lift-off and landing, so it already moves with the floor when it touches down. Both feet land close to a single line.
+
+**Standing**: one leg carries the weight with a straight lower leg, while the other knee relaxes and its heel lifts. In the weight shift motion, the supporting leg changes over a 7-second cycle.
 
 | ![Skeleton, standing](docs/images/tech/bones-stand.jpg) | ![Skeleton, on tiptoe](docs/images/tech/bones-tiptoe.jpg) |
 |:---:|:---:|
@@ -206,7 +210,7 @@ Open the printed URL in a browser that supports WebGPU. `npm run build` writes a
 
 ## Requirements
 
-- A browser with WebGPU. Only Chrome 159 on macOS 27 (Apple M2) has been tested. Windows, Android and Safari have not.
+- A browser with WebGPU. Only Chrome 159 on macOS 27 (Apple M2) has been tested. The phone layout was checked in Chrome on this Mac with emulated screen sizes and touch input. Real phones, Windows and Safari have not been tested.
 - A GPU that allows at least 10 storage buffers and 5 storage textures per compute stage.
 - On unsupported systems the app explains the reason and what to do instead of drawing.
 
@@ -223,11 +227,25 @@ Open the printed URL in a browser that supports WebGPU. `npm run build` writes a
 | Space | Pause the physics |
 | ⌘Z, ⇧⌘Z (Ctrl+Z, Ctrl+Y) | Undo / redo |
 
+### On a phone
+
+The layout changes to one made for phones, based on the screen size.
+
+| ![Standing](docs/images/mobile.jpg) | ![Walking](docs/images/mobile-walk.jpg) | ![Choosing shoes](docs/images/mobile-shoe.jpg) |
+|:---:|:---:|:---:|
+| Standing | Walking | Choosing shoes |
+
+- The round buttons choose a motion. Swipe them sideways for more.
+- Tap an item in the bottom row to open its settings as a sheet. Pull its heading down or tap 閉じる (close) to dismiss it. The feet stay visible above it.
+- Drag with one finger to orbit; use two fingers to zoom and pan.
+- 画面のみ (view only) hides the controls. Tap the screen to bring them back.
+- In landscape, settings open on the right.
+
 The toolbar offers before/after comparison, presets (with JSON import and export), image export at screen size or 4K (3840×2160), and a full reset. The automatic shoot in Photo moves the camera for about 40 seconds and also saves a video where the browser supports it.
 
 ## Source layout
 
-- `src/shaders/` — WGSL (48 files, about 3,800 lines)
+- `src/shaders/` — WGSL (49 files, about 4,100 lines)
 - `src/gpu/` — render and physics passes
 - `src/anatomy/` — skeleton and cross-section coefficients
 - `src/core/`, `src/ui/` — settings, presets, interface
@@ -239,22 +257,25 @@ MacBook Air (Apple M2, 10-core GPU), macOS 27.0.1, headless Chrome 159, 1920×10
 
 | Condition | Internal resolution | GPU time | Wall time per frame |
 |---|---|---|---|
-| Bare feet, moving | 768×432 | 13.3 ms | 14.9 ms |
-| Jewelry, moving | 768×432 | 14.6 ms | 16.7 ms |
-| Tights, moving | 768×432 | 14.6 ms | 16.7 ms |
-| Stilettos, moving | 768×432 | 15.4 ms | 17.7 ms |
-| Shoes, stockings and anklets, moving | 768×432 | 17.9 ms | 20.3 ms |
-| Bare feet, physics at rest | 1920×1080 | 52.4 ms | 54.9 ms |
+| Bare feet, moving | 768×432 | 15.6 ms | 17.0 ms |
+| Jewelry, moving | 768×432 | 17.5 ms | 18.5 ms |
+| Tights, moving | 768×432 | 17.8 ms | 19.1 ms |
+| Stilettos, moving | 768×432 | 20.1 ms | 21.3 ms |
+| Shoes, stockings and anklets, moving | 768×432 | 22.1 ms | 24.6 ms |
+| Bare feet, physics at rest | 1920×1080 | 73.5 ms | 77.5 ms |
 
-In the full interface, with the internal resolution adjusted automatically, the display rate was as follows (60 Hz; readings vary by a few fps between runs).
+The legs now fill more of the frame and the noise filter for motion is stronger, so GPU time at the same internal resolution is 2 to 5 ms higher than in the previous version.
+
+In the full interface, with the internal resolution adjusted automatically, four seconds of walking gave the following (60 Hz). The phone row emulates a phone screen size in Chrome on the same Mac. It is not the speed of a real phone.
 
 | Condition | Internal resolution | Display rate |
 |---|---|---|
-| Bare feet, toe curl and walking | 768×432 | 58 to 60 fps |
-| Stilettos, walking | 691×389 | about 56 fps |
-| Shoes, stockings and anklets, walking | 691×389 | 47 to 50 fps |
+| Desktop 1440×860, bare feet | 732×437 | 60 fps |
+| Desktop 1440×860, stilettos | 732×437 | 60 fps |
+| Desktop 1440×860, shoes, tights and anklets | 648×387 | 60 fps |
+| Phone size 390×844: bare feet, stilettos, all layers | automatic | 60 fps |
 
-Saving a 4K image of bare feet took about 24 seconds.
+Saving a 4K image of bare feet took about 30 seconds.
 
 ## Tests
 
@@ -267,17 +288,17 @@ npm run test:gpu
 ```
 
 - `npm test` (16 tests): saving and validating settings, undo, shape coefficients, presets and size checks.
-- `npm run test:gpu` (77 tests): uses your installed Chrome to check joint error and NaN across all motions, fitting and removing shoes, overlap between foot and shoe while they come on and off, chips in the rim of an empty shoe, still images staying identical when drawn in parts, slipping and lifting of tights, toes sinking into the sole, chain stretch and penetration, poses not jumping when the motion changes, planted feet not sliding while walking, reproducibility, and rendered output. It needs a GPU, so GitHub Actions does not run it.
+- `npm run test:gpu` (81 tests): uses your installed Chrome to check joint error and NaN across all motions, fitting and removing shoes, overlap between foot and shoe while they come on and off, chips in the rim of an empty shoe, still images staying identical when drawn in parts, slipping and lifting of tights, toes sinking into the sole, chain stretch and penetration, poses not jumping when the motion changes, planted feet neither sliding nor bouncing while walking (bare, stilettos, sneakers), the standing pose settling without sway, reproducibility, and rendered output. It needs a GPU, so GitHub Actions does not run it.
 
-The worst values seen in the GPU tests were a joint error of 2.6 mm in motion (5.5 mm with physics settings at their limits), 0.1% stretch in total chain length, and 0 mm penetration of the anklet's core into the skin.
+The worst values seen in the GPU tests were a joint error of 3.1 mm in motion (6.2 mm with physics settings at their limits), 0.1% stretch in total chain length, and 0 mm penetration of the anklet's core into the skin. While a walking foot is on the ground, the vertical acceleration of the heel and the ball peaked at 870 cm/s² (about 2,260 cm/s² at the ball in the previous version).
 
 ## Unmet goals and limitations
 
-- **60 fps with a full 1080p internal resolution is not met on the M2 that was measured.** With reduced internal resolution, bare feet in motion run at 58 to 60 fps, and shoes, stockings and jewelry together at 47 to 50 fps.
+- **60 fps with a full 1080p internal resolution is not met on the M2 that was measured.** The 60 fps display rate is reached by lowering the internal resolution during motion.
 - In motion, outlines are rebuilt by accumulating low-resolution frames over time. Fast-moving parts and newly uncovered surfaces have too few frames to draw on, so some roughness or blur remains there until movement stops.
 - In motion, reflected jewelry is drawn as a thin tube without individual links or stones, and jewelry is left out of indirect light. Still images compute both in full detail.
-- In wide shots, the top of the shin is dissolved into the background.
-- While a shoe goes on or comes off, the foot and shoe shapes overlap by up to about 1.2 cm (about 1.5 cm for low booties). The skin is pressed to the inside of the leather when drawn, so it does not show outside. No hands are drawn, and undoing the laces or buckle is not shown.
+- The legs are modeled up to just below the knee. In wide shots and parts of the walk, the top edge dissolves into the background.
+- While a shoe goes on or comes off, the foot and shoe shapes overlap by up to about 1.3 cm. The skin is pressed to the inside of the leather when drawn, so it does not show outside. No hands are drawn, and undoing the laces or buckle is not shown.
 - In close-ups of an empty ankle boot from above, a few stray pixels can remain deep inside.
 - While walking, the toes can sink up to about 4 mm into the insole for a moment. Skin is drawn no lower than the insole, so it never shows outside the shoe.
 - The two strands of a double chain do not collide with each other.

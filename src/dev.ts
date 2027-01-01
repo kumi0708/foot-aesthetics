@@ -3,7 +3,7 @@ import { defaultState } from './core/state.ts';
 import shoeFieldSrc from './shaders/shoefield.wgsl?raw';
 
 const VIEWS: Record<string, number[]> = {
-  hero: [-34, 26, 62, 0, 4.5, 11, 22], top: [0, 66, 44, 0, 0, 12, 24], topR: [-6, 56, 36, -6, 1, 13, 24],
+  hero: [-34, 26, 62, 0, 4.5, 11, 22], legs: [-50, 19, 97, 0.5, 15.8, 9, 25.5], top: [0, 66, 44, 0, 0, 12, 24], topR: [-6, 56, 36, -6, 1, 13, 24],
   medial: [60, 8, 10, -6, 7, 10, 24], lateral: [-68, 8, 10, -6, 7, 10, 22], front: [-6, 12, 62, -6, 5, 12, 18],
   back: [-6, 10, -55, -6, 6, 5, 22], sole: [-6, -60, 12, -6, 0, 12, 24], toes: [-16, 15, 46, -6, 1.2, 20, 17],
   toesTop: [-6, 34, 27, -6, 1, 20.5, 18], ankle: [-30, 14, -16, -6, 8, 5, 24], q34: [-42, 24, 50, -4, 4.5, 11, 20],
@@ -118,7 +118,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     for (let i = 0; i < 60; i += 4) ph.run(st, 4);
     if (dir) { ph.donTarget = [0, 0]; for (let i = 0; i < 300; i += 4) ph.run(st, 4); await engine.device.queue.onSubmittedWorkDone(); }
     ph.donTarget = [dir, dir]; const out = [];
-    for (let i = 0; i < 240; i += every) { ph.run(st, Math.min(4, every)); for (let k = 4; k < every; k += 4) ph.run(st, Math.min(4, every - k)); out.push({ t: (i + every) / 60, on: ph.don[0], foot: await overlap(), diag: (await ph.diagnose())[0], ...(o.trace ? { pose: Array.from((await readBuffer('pose')).slice(0, 32)), shoe: Array.from((await readBuffer('shoeP')).slice(0, 16)) } : {}) }); if (ph.don[0] === dir) break; }
+    for (let i = 0; i < 300; i += every) { ph.run(st, Math.min(4, every)); for (let k = 4; k < every; k += 4) ph.run(st, Math.min(4, every - k)); out.push({ t: (i + every) / 60, on: ph.don[0], foot: await overlap(), diag: (await ph.diagnose())[0], ...(o.trace ? { pose: Array.from((await readBuffer('pose')).slice(0, 32)), shoe: Array.from((await readBuffer('shoeP')).slice(0, 16)) } : {}) }); if (ph.don[0] === dir) break; }
     return out;
   };
   (globalThis as any).__fa = { overlap, doffing, simulate, perf, diag: () => engine.physics.diagnose(), ready: true, engine, capture };

@@ -1,5 +1,10 @@
 // 直接光: 矩形面光源の拡散・鏡面と、薄い部位の皮下透過。
 // 間接光と一つのシェーダーにまとめると、同時に走れる画素が減って遅くなるため分けている
+fn spread(px: vec2f, n: f32) -> vec3f {
+  let k = floor(n - 64.0 * floor(n / 64.0)); let ign = fract(52.9829189 * fract(dot(px + 5.588238 * k, vec2f(0.06711056, 0.00583715))));
+  let ig2 = fract(52.9829189 * fract(dot(px.yx + 5.588238 * k + 17.0, vec2f(0.06711056, 0.00583715)))); let ig3 = fract(52.9829189 * fract(dot(px + 3.17 * k + 41.0, vec2f(0.00583715, 0.06711056))));
+  return vec3f(ign, ig2, ig3);
+}
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) g0: vec3u) {
   let g = g0 + vec3u(0u, u32(frame.strip.x), 0u);   // 静止画では画面を横の帯に分けて計算する
@@ -31,6 +36,8 @@ fn main(@builtin(global_invocation_id) g0: vec3u) {
   if (HAS_JEWEL && id == 6u) { textureStore(diffOut, g.xy, vec4f(0.0)); textureStore(specOut, g.xy, vec4f(0.0)); return; }
   // --- 面光源 ---
   // 動作中は、寄与の見積もりに比例した確率で1灯だけを選び、確率で割って偏りをなくす
+  // 隣り合う画素で値が均等に散る並び。少ない標本でも、後段のフィルターで斑にならない
+  let even = spread(vec2f(g.xy), frame.misc.x);
   var lw = array<f32, 4>(1.0, 1.0, 1.0, 1.0); var pick = 9u; var inv = 1.0;
   if (FAST) {
     var sum = 0.0;
@@ -38,13 +45,13 @@ fn main(@builtin(global_invocation_id) g0: vec3u) {
       let r = rect(i); let l = r.c - p; let d2 = dot(l, l); let w = l / sqrt(d2);
       lw[i] = select(lum(r.col) * r.area / d2 * sat(-dot(w, r.n)) * (sat(dot(n, w) + 0.12) + 0.03 + 0.25 * step(0.05, gm.z)), 0.0, r.area < 1.0); sum += lw[i];
     }
-    var x = rnd2().x * sum; for (var i = 0u; i < NL; i++) { if (lw[i] > 0.0) { pick = i; if (x < lw[i]) { break; } } x -= lw[i]; }
+    var x = even.x * sum; for (var i = 0u; i < NL; i++) { if (lw[i] > 0.0) { pick = i; if (x < lw[i]) { break; } } x -= lw[i]; }
     if (pick < 4u) { inv = sum / max(lw[pick], 1e-6); }
   }
   for (var i = 0u; i < NL; i++) {
     if (FAST && i != pick) { continue; }
     var r = rect(i); if (r.area < 1.0) { continue; } r.col *= inv;
-    let u = rnd2() * 2.0 - 1.0;
+    let u = select(rnd2(), fract(even.yz + f32(i) * 0.37), FAST) * 2.0 - 1.0;
     let lp = r.c + r.u * u.x + r.v * u.y;
     let lv = lp - p; let d2 = dot(lv, lv); let ld = sqrt(d2); let l = lv / ld;
     let cl = -dot(l, r.n); if (cl <= 0.0) { continue; }
@@ -66,7 +73,8 @@ fn main(@builtin(global_invocation_id) g0: vec3u) {
             let ks = pow(sqrt(max(1.0 - th * th, 0.0)), k * 1.6) * (k * 0.12 + 0.25) * pow(nh, 3.0);
             s += fib * ks * mix(vec3f(0.05), sqrt(gc.rgb) * 0.12, 0.6) * (0.4 + 0.6 * pow(1.0 - lh, 2.0) * 2.0);
           }
-          S += min(E * nl * s, vec3f(24.0));
+          // 遠い床の光沢は、照明の形や光の粒として見えないように消す
+          S += min(E * nl * s, vec3f(24.0)) * select(1.0, ramp(52.0, 26.0, length(p.xz - vec2f(0.0, 10.0))), id == 1u);
         }
       }
     }

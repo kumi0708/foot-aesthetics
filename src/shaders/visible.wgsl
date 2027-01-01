@@ -28,7 +28,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     let s = frame.footS[f].x;
     let o = toFoot(f, ray.o); let d = dirToFoot(f, ray.d);
     // 下腿の上端は画素ごとに高さを散らして切り、平均で霧のように溶かす
-    let top = pose[f].vol.y + VEXT.y - 0.3 - 7.0 * cutH;
+    let top = LTOP - 4.5 * cutH;
     var t = marchFoot(f, o, d, 0.0, best / s, 0u, 110, top);
     if (t > 0.0 && t * s < best) { best = t * s; bf = f; id = 2u; }
     let n = marchNails(f, o, d, min(best / s, 400.0));
@@ -65,7 +65,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
   // タイツの層
   var tc = -1.0;
   if (HAS_TEX && (id == 2u || id == 3u) && look.texC[bf].w > 0.5) {
-    let top = pose[bf].vol.y + VEXT.y - 0.3 - 7.0 * cutH;
+    let top = LTOP - 4.5 * cutH;
     tc = marchFoot(bf, toFoot(bf, ray.o), dirToFoot(bf, ray.d), 0.0, best / frame.footS[bf].x + select(0.02, 0.16, id == 3u), 1u, 110, top);
   }
   let part = select(select(0u, nh.toe, id == 3u), jpart, id == 5u);

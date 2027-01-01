@@ -3,9 +3,9 @@ import { Vector3 } from 'three';
 import { Engine } from './gpu/engine.ts';
 import { DT } from './gpu/physics.ts';
 import { Store } from './core/store.ts';
-import { pathAt, type View } from './core/presets.ts';
+import { HERO, MOTION_VIEW, pathAt, WALK_TALL, type View } from './core/presets.ts';
 import { warnings } from './core/fit.ts';
-import { App, download, h } from './ui/app.ts';
+import { App, download, h, uiInsets } from './ui/app.ts';
 
 const q = new URLSearchParams(location.search);
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!;
@@ -32,24 +32,40 @@ async function start() {
   Object.assign(controls, { target: engine.target, enableDamping: true, dampingFactor: 0.09, minDistance: 22, maxDistance: 260, rotateSpeed: 0.55, zoomSpeed: 0.7, panSpeed: 0.6, minPolarAngle: 0.06, maxPolarAngle: Math.PI - 0.25 });
   let cine = -1, busy = false;
   // --- カメラの移動 ---
-  let fly: { a: View; b: View; t: number; d: number } | null = null;
-  // 操作パネルに隠れない範囲の中央へ被写体を寄せる
-  const margins = () => (cine >= 0 || busy || document.querySelector('#ui')?.classList.contains('hidden') ? { l: 0, r: 0, b: 0 } : innerWidth > 820 ? { l: 172, r: 326, b: 60 } : { l: 0, r: 0, b: innerHeight * 0.4 });
-  const offset = () => { const m = margins(); if (m.l + m.r + m.b === 0) cam.clearViewOffset(); else cam.setViewOffset(innerWidth, innerHeight, (m.r - m.l) / 2, m.b / 2, innerWidth, innerHeight); };
+  let fly: { a: View; v: View; t: number; d: number } | null = null;
+  // 操作画面に隠れない範囲の中央へ被写体を寄せる。シートの開閉に合わせて、なめらかに寄り引きする
+  type Inset = { l: number; r: number; b: number };
+  const inset = (): Inset => (cine >= 0 || busy || document.querySelector('#ui')?.classList.contains('hidden') ? { l: 0, r: 0, b: 0 } : uiInsets());
+  const mg: Inset = { l: 0, r: 0, b: 0 }; let size = '';
+  const offset = () => { if (mg.l + mg.r + mg.b < 0.5) cam.clearViewOffset(); else cam.setViewOffset(innerWidth, innerHeight, (mg.r - mg.l) / 2, mg.b / 2, innerWidth, innerHeight); };
   const curView = (): View => [...cam.position.toArray(), ...engine.target.toArray(), cam.fov] as View;
+  // 今の構図。視点を手で動かしたら null にして、その後は距離だけを画面に合わせる
+  let scene: View | null = HERO, fitK = 1;
   // 縦長の画面では、横幅に被写体が収まるまで引く
-  const fit = () => { const m = margins(); return Math.max(1, 1.42 / Math.max((innerWidth - m.l - m.r) / (innerHeight - m.b), 0.3)) * (innerHeight / (innerHeight - m.b)); };
-  const putView = (v: View) => {
-    const k = fit();
-    engine.target.set(v[3], v[4], v[5]); cam.position.set(v[3] + (v[0] - v[3]) * k, v[4] + (v[1] - v[4]) * k, v[5] + (v[2] - v[5]) * k); cam.fov = v[6];
+  const fit = (wide = 1.42) => Math.max(1, wide / Math.max((innerWidth - mg.l - mg.r) / (innerHeight - mg.b), 0.3)) * (innerHeight / (innerHeight - mg.b));
+  const place = (v: View): View => {
+    const k = fit(v[7]); const dx = v[0] - v[3], dy = v[1] - v[4], dz = v[2] - v[5];
+    // 脚の構図で引いた分は床の側へ広げ、脚の上端が画面の中へ入ってこないようにする
+    const tall = v[7] !== undefined && v[4] > 10 ? Math.hypot(dx, dy, dz) * Math.tan((v[6] * Math.PI) / 360) * (k * (1 - mg.b / innerHeight) - 1) : 0;
+    return [v[3] + dx * k, v[4] + dy * k + tall * 0.7, v[5] + dz * k, v[3], v[4] - tall * 0.8, v[5], v[6]];
   };
-  const camera = (v: View) => { const a = curView(); putView(v); const b = curView(); putRaw(a); fly = { a, b, t: 0, d: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.01 : 1.5 }; };
   const putRaw = (v: View) => { cam.position.set(v[0], v[1], v[2]); engine.target.set(v[3], v[4], v[5]); cam.fov = v[6]; };
+  const putView = (v: View) => putRaw(place(v));
+  const camera = (v: View) => { scene = v; fly = { a: curView(), v, t: 0, d: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.01 : 1.5 }; };
+  /** 画面の大きさや操作画面の開閉に合わせて構図を保つ。dt が 0 ならすぐに合わせる */
+  const reframe = (dt: number) => {
+    const t = inset(), e = dt ? 1 - Math.exp(-dt / 0.11) : 1; let far = 0;
+    for (const k of ['l', 'r', 'b'] as const) { const d = t[k] - mg[k]; far = Math.max(far, Math.abs(d)); mg[k] = Math.abs(d) < 0.5 ? t[k] : mg[k] + d * e; }
+    const now = `${innerWidth}x${innerHeight}`; if (far < 1e-3 && now === size) return; size = now;
+    const k = fit(); if (!fly && cine < 0) { if (scene) putView(scene); else cam.position.sub(engine.target).multiplyScalar(k / fitK).add(engine.target); } fitK = k;
+  };
+  controls.addEventListener('start', () => { scene = null; });
 
   // --- 内部解像度 ---
   const dprCap = Math.min(devicePixelRatio || 1, 2);
   const fixed = Number(q.get('scale')) || 0;
-  let moveScale = fixed || 0.5, stillScale = 1, lowRes = false, frameMs = 16;
+  // 小さな画面でも粗くならないよう、はじめの画素数をそろえる
+  let moveScale = fixed || Math.min(dprCap, Math.max(0.5, Math.sqrt(3.2e5 / (innerWidth * innerHeight)))), stillScale = 1, lowRes = false, frameMs = 16;
   const layout = (still: boolean) => {
     const w = Math.max(2, Math.round(innerWidth * dprCap)), ht = Math.max(2, Math.round(innerHeight * dprCap));
     // 動いている間は表示1画素=CSS1画素を上限に、静止後は細部まで描く
@@ -59,7 +75,7 @@ async function start() {
     cam.aspect = w / ht;
   };
   cam.aspect = innerWidth / innerHeight;
-  putView([-34, 26, 62, 0, 4.5, 11, 22]);
+  reframe(0); putView(HERO);
 
   // --- 撮影と自動撮影 ---
   let rec: MediaRecorder | null = null;
@@ -87,7 +103,7 @@ async function start() {
   // --- 物理の起こし方。動きのない姿勢では落ち着いたら止め、静止画として積分する ---
   let awake = 4;
   const wake = (s: number) => { awake = Math.max(awake, s); };
-  const cyclic = () => !['stand', 'tiptoe', 'manual'].includes(store.state.motion.mode);
+  const cyclic = () => !['stand', 'neutral', 'tiptoe', 'manual'].includes(store.state.motion.mode);
   const donning = () => [0, 1].some((f) => store.state.shoe[f as 0 | 1].type !== 'none' && Math.abs(engine.physics.donTarget[f as 0 | 1] - engine.physics.don[f as 0 | 1]) > 1e-3);
 
   const app = new App({
@@ -150,25 +166,23 @@ async function start() {
     engine.cancel();   // 描きかけの静止画は古い設定のものなので捨てる
     const k = JSON.stringify([s.anatomy, s.shoe, s.textile, s.anklet, s.toeRing, s.physics, s.motion, s.stance]);
     if (k !== physKey) { physKey = k; wake(3); }
-    if (s.motion.mode !== modeKey) { modeKey = s.motion.mode; wake(4); }
+    if (s.motion.mode !== modeKey) { modeKey = s.motion.mode; wake(4); if (cine < 0) camera(modeKey === 'walk' && innerWidth < innerHeight * 0.8 ? WALK_TALL : MOTION_VIEW[modeKey] ?? HERO); }
     const sk = s.shoe.map((x) => x.type).join();
     if (sk !== shoeKey) { shoeKey = sk; engine.physics.donTarget = [1, 1]; if (!donning()) engine.physics.don = [1, 1]; }
   });
 
   // --- 毎フレーム ---
   let last = performance.now(), acc = 0, stillT = 0, inflight = 0, fps = 0, fpsN = 0, fpsT = last, hudT = 0, slow = 0, fast = 0, first = true, prev = '';
-  let fitK = fit();
-  addEventListener('resize', () => {
-    // 画面の縦横比が変わったら、同じ構図が収まる距離へ直す
-    const k = fit(); if (cine < 0 && !fly) cam.position.sub(engine.target).multiplyScalar(k / fitK).add(engine.target); fitK = k;
-    layout(false); lowRes = true; stillT = 0; });
+  addEventListener('resize', () => { reframe(0); layout(false); lowRes = true; stillT = 0; });
+  reframe(0); putView(HERO);
   layout(false); lowRes = true;
   const loop = (now: number) => {
     requestAnimationFrame(loop);
     if (busy || inflight > 2 || document.hidden) { if (document.hidden) last = now; return; }
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     const s = store.state;
-    if (fly) { fly.t = Math.min(1, fly.t + dt / fly.d); const u = fly.t * fly.t * (3 - 2 * fly.t); putRaw(fly.a.map((v, i) => v + (fly!.b[i]! - v) * u) as View); if (fly.t >= 1) fly = null; }
+    reframe(dt);
+    if (fly) { fly.t = Math.min(1, fly.t + dt / fly.d); const u = fly.t * fly.t * (3 - 2 * fly.t); const b = place(fly.v); putRaw(fly.a.map((v, i) => v! + (b[i]! - v!) * u) as View); if (fly.t >= 1) fly = null; }
     if (cine >= 0) { cine += dt / 40; if (cine >= 1) { cineDone = true; stopCine(); } else putView(pathAt(cine)); }
     else controls.update();
     const dynamic = !s.motion.paused && (cyclic() || awake > 0 || donning());
@@ -177,7 +191,7 @@ async function start() {
     // 60Hz の画面では、時計のわずかな揺れで0歩と2歩が交互に出ないよう、1歩ちょうどに揃える
     if (dynamic) { acc += Math.abs(dt - DT) < 0.003 ? DT : dt; steps = Math.min(3, Math.floor(acc / DT + 1e-6)); acc -= steps * DT; if (acc > 0.1) acc = 0; }
     offset();
-    const ck = curView().map((v) => v.toFixed(3)).join();
+    const ck = [...curView(), mg.l, mg.r, mg.b].map((v) => v!.toFixed(3)).join();
     const moving = dynamic || !!fly || cine >= 0 || ck !== prev; prev = ck;
     stillT = moving ? 0 : stillT + dt;
     // 動作中は解像度を落として滑らかさを、静止したら細部を優先する
@@ -203,7 +217,7 @@ async function start() {
     // GPU 計測に含まれない画面合成などに約2ms かかるため、16.7ms より手前を目標にする
     slow = ms > 14.6 ? slow + 1 : 0; fast = ms < 10.5 ? fast + 1 : 0;
     const lv = [0.36, 0.38, 0.4, 0.45, 0.5, 0.6, 0.72, 0.86, 1, 1.25, 1.5, 2]; const i = lv.findIndex((x) => x >= moveScale - 1e-3);
-    if (slow > 1 && i > 0) { moveScale = lv[i - 1]!; slow = 0; layout(false); } else if (fast > 5 && i < lv.length - 1) { moveScale = lv[i + 1]!; fast = 0; layout(false); }
+    if (slow > 1 && i > 0) { moveScale = lv[i - 1]!; slow = 0; layout(false); } else if (fast > 3 && i < lv.length - 1) { moveScale = lv[i + 1]!; fast = 0; layout(false); }
   };
   const hud = (dynamic: boolean, drew: boolean) => {
     const g = engine.timer.total, d = engine.physics.diag, s = store.state;

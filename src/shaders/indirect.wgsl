@@ -59,7 +59,10 @@ fn main(@builtin(global_invocation_id) g0: vec3u) {
     let d = reflect(-v, h);
     if (dot(d, n) > 0.0) {
       let hit = trace(o, d, 90.0, true);
-      var L = envL(d) + lightsSeen(o, d);
+      let soft = FAST && id == 1u; var L = envL(d);
+      // 足から離れた床に照明器具の四角い形が写り込まないよう、遠い所では照明の映り込みを消す
+      let near = select(1.0, ramp(52.0, 26.0, length(p.xz - vec2f(0.0, 10.0))), id == 1u);
+      if (soft) { L += min(lightsSoft(o, reflect(-v, n), 1.3 * aa), vec3f(40.0)) * near; } else { L += lightsSeen(o, d) * near; }
       if (hit.id != 0u) { L = shadeHit(hit, o, d); }
       L = min(L, vec3f(40.0));
       let F = select(vec3f((0.04 + 0.96 * pow(sat(1.0 - dot(v, h)), 5.0)) * coat), fres(f0, dot(v, h)), mirror && coat < 0.001);

@@ -32,6 +32,6 @@ else if (mode === 'detail') {
   await set('S.set(["shoe.0.type","shoe.1.type"],"heelSandal");S.set(["shoe.0.color","shoe.1.color"],"#c9a25c");S.set(["shoe.0.material","shoe.1.material"],"satin")');
   await page.getByRole('tab', { name: 'Footwear' }).click(); await page.waitForTimeout(12000);
   writeFileSync('docs/images/ui.jpg', await page.screenshot({ type: 'jpeg', quality: 88 }));
-  await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(5000); writeFileSync('docs/images/mobile.jpg', await page.screenshot({ type: 'jpeg', quality: 88 }));
+  // スマホの画像は scripts/phonecheck.ts が撮る
 }
 logs.forEach((l) => console.log(l)); await close(); process.exit(0);

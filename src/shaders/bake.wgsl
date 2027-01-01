@@ -14,7 +14,8 @@ fn coarse(@builtin(global_invocation_id) g: vec3u) {
   let p = pose[f].vol.xyz + (vec3f(c) + 0.5) * VOX * 4.0;
   let d = evalFoot(f, p);
   textureStore(coarseOut, g, vec4f(d, 0.0, 0.0));
-  if (max(d.x, d.y) > -0.5 && min(d.x, d.y) < 0.53) {
+  // 継ぎ目より上は下腿の距離場が受け持つ
+  if (max(d.x, d.y) > -0.5 && min(d.x, d.y) < 0.53 && legInv(pose[f].legQ, pose[f].legP, p).y < LCUT + 0.9) {
     let i = atomicAdd(&args[0], 1u);
     // 最上位の印は、表面が通らないブロック。動作中は粗い格子の補間で済ませる
     let away = min(abs(d.x), abs(d.y)) > 0.42;

@@ -179,6 +179,8 @@ fn footSDF(f: u32, p: vec3f) -> FootD {
     d = loft(0u, b.x, b.y, b.z).d;
     d = smax(d, webCut(b), 0.9);
   }
+  // 下腿の距離場との継ぎ目では、足部の影響を消して下腿の断面だけにする
+  d += 6.0 * ramp(LCUT - 2.2, LCUT, l.y);
   // 腱: 足首前面から各趾へ走る稜線。収縮時に盛り上がる
   var dl = l.z - 9.5;
   if (l.z < 15.5) { dl = loft(1u, l.x, l.z, l.y).d; }

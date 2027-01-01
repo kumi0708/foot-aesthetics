@@ -32,7 +32,16 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     let k = (select(1.0 - f.x, f.x, i == 1)) * (select(1.0 - f.y, f.y, j == 1));
     sd += textureLoad(hisD, q, 0) * k; ss += textureLoad(hisS, q, 0) * k; w += k;
   } }
-  var len = 1.0; var od = cd; var os = cs;
+  // 床の映り込みは床の模様と一緒には流れない。視点だけで決まる位置から履歴を読む
+  var fresh = cs; let refl = a.y == 1.0 && frame.jitter.z > 0.5; var moveS = length(mv * frame.res.xy);
+  if (refl) {
+    let ndc = ((vec2f(px) + 0.5) * frame.res.zw) * vec2f(2.0, -2.0) + vec2f(-1.0, 1.0); let e = frame.invViewProj * vec4f(ndc, 1.0, 1.0);
+    let c = frame.prevViewProj * vec4f(frame.camPos.xyz + normalize(e.xyz / e.w - frame.camPos.xyz) * a.x, 1.0); let was = (c.xy / c.w - vec2f(-1.0, 1.0)) * vec2f(0.5, -0.5) * frame.res.xy - 0.5;
+    moveS = length(was - vec2f(px)); let q = vec2i(round(was)); var hs = vec4f(cs, 1.0);
+    if (all(q >= vec2i(0)) && all(q < res) && textureLoad(gAp, q, 0).y == 1.0) { hs = textureLoad(hisS, q, 0); }
+    ss = hs * w; if (w <= 0.05) { fresh = mix(hs.rgb, cs, 0.15); }
+  }
+  var len = 1.0; var od = cd; var os = fresh;
   if (w > 0.05) {
     sd /= w; ss /= w;
     len = min(sd.w + 1.0, frame.misc.w);
@@ -42,8 +51,8 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
       let c = textureLoad(curS, clamp(px + vec2i(i, j), vec2i(0), res - 1), 0).rgb; m1 += c; m2 += c * c;
     } }
     m1 /= 9.0; let sg = sqrt(max(m2 / 9.0 - m1 * m1, vec3f(0.0)));
-    let mvl = length(mv * frame.res.xy);
-    let k = mix(100.0, 1.6, sat(mvl * 0.5));
+    let mvl = moveS;
+    let k = select(mix(100.0, 1.6, sat(mvl * 0.5)), 2.2, refl);
     let hs = clamp(ss.rgb, m1 - sg * k - 0.01, m1 + sg * k + 0.01);
     // 動作中は影の移動に追従できるよう、履歴が現在の近傍から離れすぎたら短縮する
     if (frame.jitter.z > 0.5) {

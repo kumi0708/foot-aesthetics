@@ -6,7 +6,7 @@ before(async () => { g = await open(); }); after(async () => { await g.close(); 
 const log = (n: string, r: any) => console.log(`  ${n}: 骨のずれ ${(r.max.jointError * 10).toFixed(1)}mm 沈み ${(r.max.penetration * 10).toFixed(1)}mm 速度 ${r.max.speed.toFixed(0)}cm/s`);
 
 test('立位は静かに釣り合い、体重を床で受ける', async () => {
-  const r = await g.sim({ seconds: 4, settle: 2 }); log('立位', r);
+  const r = await g.sim({ params: { motion: { mode: 'neutral' } }, seconds: 4, settle: 2 }); log('立位', r);
   assert.ok(r.finite, r.bad.join()); assert.ok(r.max.jointError < 0.15); assert.ok(r.max.penetration < 0.4);
   for (const d of r.last) { assert.ok(d.loadKg > 5, `荷重 ${d.loadKg}`); assert.ok(d.pressure.filter((x) => x > 0).length >= 5); }
 });

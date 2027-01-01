@@ -33,7 +33,7 @@ fn wornPose(f: u32) -> ShoePose {
 }
 // 装着率から、履き口の広がりと足首の帯の開きを決める。足が抜けたら革は元の形へ戻り、外した帯は開いたまま残る
 fn openOf(f: u32, on: f32) -> vec4f {
-  let B = look.shoeB[f]; let u = 1.0 - on; let k = select(select(0.15, -0.60, B.x == 6.0), -0.40, B.x == 7.0);
+  let B = look.shoeB[f]; let u = 1.0 - on; let k = select(select(0.15, -0.60, B.x == 6.0), -0.65, B.x == 7.0);
   return vec4f(k * ramp(0.0, 0.07, u) * ramp(0.80, 0.62, u), 1.15 * f32(shoeRing(B, look.shoeC[f].z)) * ramp(0.0, 0.10, u), B.y, B.z);
 }
 fn rotq(q: vec4f, w: vec3f) -> vec4f { return normalize(q + 0.5 * vec4f(w * q.w + cross(w, q.xyz), -dot(w, q.xyz))); }

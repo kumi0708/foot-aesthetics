@@ -11,7 +11,7 @@ test('全方向から描けて、真っ黒や白飛びの画にならない', as
 });
 test('同じ条件の静止画は再現する', async () => { const o = { view: 'hero', sim: 0.5, frames: 60 }; const d = diff(await g.shot(o), await g.shot(o)); console.log(`  平均差 ${d.toFixed(3)}/255`); assert.ok(d < 1.0); });
 test('材質を変えると前の材質が残らない', async () => {
-  const v = [-6.5, 17, 40, -4.9, 1.1, 21.3, 12.5]; const n = (finish: string) => ({ view: v, frames: 28, params: { nails: Array(10).fill({ finish, color: '#c7455f' }) } });
+  const v = [-6.5, 17, 40, -4.9, 1.1, 21.3, 12.5]; const n = (finish: string) => ({ view: v, frames: 64, params: { nails: Array(10).fill({ finish, color: '#c7455f' }) } });
   const top = (p: number[], q: number[]) => Math.max(...p.map((x, i) => (i % 64 > 11 && i % 64 < 26 && i >> 6 > 31 && i >> 6 < 45 ? Math.abs(x - q[i]!) : 0))); // 母趾の爪の範囲
   await g.shot(n('matte')); const a = await g.shot(n('matte')); const noise = top(a, await g.shot(n('matte')));
   const gl = await g.shot(n('glitter')); const d = top(a, await g.shot(n('matte'))); console.log(`  残り ${d.toFixed(1)} 雑音だけの差 ${noise.toFixed(1)} ラメとの差 ${top(a, gl).toFixed(1)} /255`); assert.ok(d < noise * 1.5 + 2);

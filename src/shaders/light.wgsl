@@ -56,6 +56,20 @@ fn lightsSeen(o: vec3f, d: vec3f) -> vec3f {
   }
   return s;
 }
+// 粗さのある面に映る光源。光線を散らす代わりに、光源の縁を粗さの分だけぼかして求める(動作中の床のざらつきを防ぐ)
+fn lightsSoft(o: vec3f, d: vec3f, w: f32) -> vec3f {
+  var s = vec3f(0.0);
+  for (var i = 0u; i < NL; i++) {
+    let r = rect(i); if (r.area < 1.0) { continue; }
+    let dn = dot(d, r.n); if (dn > -1e-3) { continue; }
+    let t = dot(r.c - o, r.n) / dn; if (t < 0.0) { continue; }
+    let q = o + d * t - r.c; let a = vec2f(dot(q, r.u) / dot(r.u, r.u), dot(q, r.v) / dot(r.v, r.v));
+    let b = vec2f(w * t / length(r.u), w * t / length(r.v)) + 0.12;
+    let c = smoothstep(-b, b, a + 1.0) - smoothstep(-b, b, a - 1.0);
+    s += r.col * c.x * c.y * 0.85;
+  }
+  return s;
+}
 // 宝石が集める環境。輝きの要となる小さな点光源を光源の周囲に加える
 fn envSpark(o: vec3f, d: vec3f) -> vec3f {
   let g = fold(vec2f(atan2(d.x, d.z) * 3.0, d.y * 5.0), 3.0);
@@ -63,19 +77,22 @@ fn envSpark(o: vec3f, d: vec3f) -> vec3f {
 }
 // 動作中の影・間接光用。表面のごく近くだけ細かい場を読み、離れたら粗い場だけで進む
 fn marchLite(f: u32, o: vec3f, d: vec3f, tmax: f32, near: f32, steps: i32) -> f32 {
-  let lo = pose[f].vol.xyz; let bx = boxHit(o, d, lo + 0.25, lo + VEXT - 0.25);
-  var t = max(bx.x, 0.0); let te = min(tmax, bx.y); if (t >= te) { return -1.0; }
+  let lq = legOf(f, o); let ld = qrot(qinv(pose[f].legQ), d); let leg = marchLeg(f, lq, ld, 0.0, tmax, 0u, 16, 1e3);
+  let lo = pose[f].vol.xyz; let bx = belowCut(lq, ld, boxHit(o, d, lo + 0.25, lo + VEXT - 0.25));
+  var t = max(bx.x, 0.0); let te = min(select(tmax, leg, leg > 0.0), bx.y); if (t >= te) { return leg; }
   for (var i = 0; i < steps; i++) {
     let p = o + d * t; var h: f32;
-    if (t < near) { h = volD(f, p).x; } else { h = textureSampleLevel(coarseT, lin, coarseUV(f, p - lo), 0.0).x; }
+    if (t < near) { h = footD(f, p).x; } else { h = textureSampleLevel(coarseT, lin, coarseUV(f, p - lo), 0.0).x; }
     if (h < select(0.03, 0.0012, t < near)) { return max(t, 1e-4); }
-    t += max(h * 0.95, 0.03); if (t > te) { return -1.0; }
+    t += max(h * 0.95, 0.03); if (t > te) { return leg; }
   }
-  return -1.0;
+  return leg;
 }
 // 反射先・裏面の法線。画面に直接は写らないので、動作中は4点の差分で足りる
 fn hitN(f: u32, p: vec3f) -> vec3f {
   if (!FAST) { return normalize(volGrad(f, p, 0u).xyz); }
+  let l = legOf(f, p);
+  if (l.y > LCUT) { let a = vec3f(0.2, -0.2, -0.2); let b = vec3f(-0.2, -0.2, 0.2); let c = vec3f(-0.2, 0.2, -0.2); let d = vec3f(0.2); return normalize(qrot(pose[f].legQ, a * legD(f, l + a).x + b * legD(f, l + b).x + c * legD(f, l + c).x + d * legD(f, l + d).x)); }
   let q = p - pose[f].vol.xyz; let e = 0.12; let a = vec3f(e, -e, -e); let b = vec3f(-e, -e, e); let c = vec3f(-e, e, -e); let d = vec3f(e);
   return normalize(a * textureSampleLevel(fineT, lin, volUV(f, q + a), 0.0).x + b * textureSampleLevel(fineT, lin, volUV(f, q + b), 0.0).x + c * textureSampleLevel(fineT, lin, volUV(f, q + c), 0.0).x + d * textureSampleLevel(fineT, lin, volUV(f, q + d), 0.0).x + 1e-7);
 }
