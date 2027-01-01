@@ -22,6 +22,8 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
   var sd = d0.rgb; var ss = s0.rgb; var wd = 1.0; var ws = 1.0;
   let kr = array<f32, 3>(1.0, 0.66, 0.16);
   let ls = lum(s0.rgb);
+  // 履歴の浅い画素(隠れていた肌が現れた直後など)では、飛び抜けた明るさも周りとならす
+  let ks = mix(1.6, 0.35, sat((s0.w - 1.0) / 9.0));
   let R = i32(ap.radius);
   for (var j = -R; j <= R; j++) { for (var i = -R; i <= R; i++) {
     if (i == 0 && j == 0) { continue; }
@@ -36,7 +38,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     let w = k * wz * pow(nd, 24.0) * str;
     let dq = textureLoad(inD, q, 0).rgb; let sq2 = textureLoad(inS, q, 0).rgb;
     sd += dq * w; wd += w;
-    let w2 = k * wz * pow(nd, mix(400.0, 60.0, n.w)) * str * exp(-abs(lum(sq2) - ls) / (0.35 * (ls + lum(sq2)) + 0.05));
+    let w2 = k * wz * pow(nd, mix(400.0, 60.0, n.w)) * str * exp(-abs(lum(sq2) - ls) / (ks * (ls + lum(sq2)) + 0.05));
     ss += sq2 * w2; ws += w2;
   } }
   textureStore(outD, px, vec4f(sd / wd, len)); textureStore(outS, px, vec4f(ss / ws, s0.w));

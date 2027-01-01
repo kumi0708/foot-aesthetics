@@ -47,21 +47,25 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     len = min(sd.w + 1.0, frame.misc.w);
     // 鏡面は視点依存なので、動いている間だけ履歴を近傍の範囲へ抑える
     var m1 = vec3f(0.0); var m2 = vec3f(0.0);
-    for (var j = -1; j <= 1; j++) { for (var i = -1; i <= 1; i++) {
-      let c = textureLoad(curS, clamp(px + vec2i(i, j), vec2i(0), res - 1), 0).rgb; m1 += c; m2 += c * c;
+    // 同じ面の画素だけで範囲を測る。背景の黒を混ぜると、輪郭のつやだけ履歴が削られて粒とぎざつきになる
+    let R = select(1, 2, frame.jitter.z > 0.5); var nn = 0.0;
+    for (var j = -R; j <= R; j++) { for (var i = -R; i <= R; i++) {
+      let q = clamp(px + vec2i(i, j), vec2i(0), res - 1); let b = textureLoad(gA, q, 0); if (b.y != a.y || b.z != a.z) { continue; }
+      let c = textureLoad(curS, q, 0).rgb; m1 += c; m2 += c * c; nn += 1.0;
     } }
-    m1 /= 9.0; let sg = sqrt(max(m2 / 9.0 - m1 * m1, vec3f(0.0)));
+    m1 /= nn; let sg = sqrt(max(m2 / nn - m1 * m1, vec3f(0.0)));
     let mvl = moveS;
     // 設定や体型を変えた直後は、前の輪郭の強い光が残らないよう同じ範囲へ抑える
     let k = select(mix(select(100.0, 1.6, frame.misc.w < 5.0), 1.6, sat(mvl * 0.5)), 2.2, refl);
     let hs = clamp(ss.rgb, m1 - sg * k - 0.01, m1 + sg * k + 0.01);
     // 動作中は影の移動に追従できるよう、履歴が現在の近傍から離れすぎたら短縮する
     if (frame.jitter.z > 0.5) {
-      var a1 = 0.0; var a2 = 0.0;
+      var a1 = 0.0; var a2 = 0.0; var an = 0.0;
       for (var j = -2; j <= 2; j++) { for (var i = -2; i <= 2; i++) {
-        let l = lum(textureLoad(curD, clamp(px + vec2i(i, j) * 2, vec2i(0), res - 1), 0).rgb); a1 += l; a2 += l * l;
+        let q = clamp(px + vec2i(i, j) * 2, vec2i(0), res - 1); if (textureLoad(gA, q, 0).y != a.y) { continue; }
+        let l = lum(textureLoad(curD, q, 0).rgb); a1 += l; a2 += l * l; an += 1.0;
       } }
-      a1 /= 25.0; let sd1 = sqrt(max(a2 / 25.0 - a1 * a1, 0.0)) / 5.0;
+      a1 /= an; let sd1 = sqrt(max(a2 / an - a1 * a1, 0.0)) / sqrt(an);
       let dev = abs(lum(sd.rgb) - a1) / (sd1 * 3.0 + 0.04 * a1 + 1e-3);
       len = min(len, mix(10.0, 2.5, sat(dev - 1.0)));
     }

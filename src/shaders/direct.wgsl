@@ -46,7 +46,10 @@ fn main(@builtin(global_invocation_id) g0: vec3u) {
     var sum = 0.0;
     for (var i = 0u; i < NL; i++) {
       let r = rect(i); let l = r.c - p; let d2 = dot(l, l); let w = l / sqrt(d2);
-      lw[i] = select(lum(r.col) * r.area / d2 * sat(-dot(w, r.n)) * (sat(dot(n, w) + 0.12) + 0.03 + 0.25 * step(0.05, gm.z)), 0.0, r.area < 1.0); sum += lw[i];
+      // 鏡面の見積もりも加える。拡散だけで選ぶと、輪郭を光らせる灯がまれにしか選ばれず、白い粒になる。灯の広がりは粗さへ足しておく
+      let wl = dot(n, w); let h = normalize(w + v); let aw = min(al + 0.25 * sqrt(r.area / d2), 1.0);
+      let gl = PI * sat(wl + 0.1) * ggxD(aw, sat(dot(n, h))) * ggxV(aw, nv, max(wl, 0.05)) * lum(fres(f0, sat(dot(w, h))));
+      lw[i] = select(lum(r.col) * r.area / d2 * sat(-dot(w, r.n)) * (sat(wl + 0.12) + 0.03 + 0.25 * step(0.05, gm.z) + min(gl, 8.0)), 0.0, r.area < 1.0); sum += lw[i];
     }
     var x = even.x * sum; for (var i = 0u; i < NL; i++) { if (lw[i] > 0.0) { pick = i; if (x < lw[i]) { break; } } x -= lw[i]; }
     if (pick < 4u) { inv = sum / max(lw[pick], 1e-6); }
@@ -78,7 +81,7 @@ fn main(@builtin(global_invocation_id) g0: vec3u) {
             s += fib * ks * (vec3f(0.034) + sqrt(gc.rgb) * 0.05) * (0.5 + 0.7 * pow(1.0 - lh, 2.0)) * ramp(0.04, 0.42, nv);   // 輪郭では層が厚く見え、つやより濃さが勝つ
           }
           // 遠い床の光沢は、照明の形や光の粒として見えないように消す
-          S += min(E * nl * s, vec3f(mix(select(24.0, 9.0, isSkin), 5.0, sat(cover * 3.0)))) * select(1.0, ramp(52.0, 26.0, length(p.xz - vec2f(0.0, 10.0))), id == 1u);
+          S += min(E * nl * s, inv * vec3f(mix(select(24.0, 9.0, isSkin), 5.0, sat(cover * 3.0)))) * select(1.0, ramp(52.0, 26.0, length(p.xz - vec2f(0.0, 10.0))), id == 1u);
         }
       }
     }

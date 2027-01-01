@@ -523,7 +523,7 @@ export class Engine {
     run('composite', this.k.composite, 'main', { ...B, ...G, dT: V.sD!, sT: S, outC: V.cur!, outM: V.mv!, accIn: V[`acc${a}`]!, accOut: V[`acc${1 - a}`]! }, gx, gy);
     if (!converge) {
       let src = V.cur!;
-      if (lens > 0) { run('dof', this.k.dof, 'main', { ...B, srcT: src, gA, lin: this.lin, outC: V.dof! }, gx, gy); src = V.dof!; }
+      if (lens > 0) { run('dof', this.k.dof, 'main', { ...B, srcT: src, gA, outC: V.dof! }, gx, gy); src = V.dof!; }
       const from = V[`hi${this.hc}`]!; this.hc = 1 - this.hc;
       run('taau', this.k.taau, 'main', { ...B, srcT: src, mvT: V.mv!, hist: from, lin: this.lin, outC: V[`hi${this.hc}`]! }, Math.ceil(this.hw / 8), Math.ceil(this.hh / 8));
       this.histOk = true;
