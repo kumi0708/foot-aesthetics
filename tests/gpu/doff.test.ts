@@ -9,7 +9,7 @@ const run = (shoe: object, dir: number) => g.page.evaluate(async (x) => (globalT
 
 // 革や底が皮膚の内側へ入る深さを、着脱の間じゅう体積全体で測る。数 mm は革と足の弾性で吸収される範囲
 const CASES: [string, object, number][] = [
-  ...['stiletto', 'pumps', 'heelSandal', 'openToe', 'ballet', 'sneaker', 'bootie', 'wedge', 'clearHeel', 'flatSandal'].map((type): [string, object, number] => [type, { type }, 1.35]),
+  ...['stiletto', 'pumps', 'heelSandal', 'openToe', 'ballet', 'sneaker', 'bootie', 'wedge', 'clearHeel', 'flatSandal', 'midBoot', 'kneeBoot', 'ridingBoot', 'laceBoot', 'westernBoot', 'slouchBoot', 'overKnee', 'thighBoot', 'heelBoot'].map((type): [string, object, number] => [type, { type }, 1.35]),
   ['12cm の stiletto', { type: 'stiletto', heel: 12 }, 1.35], ['12cm の heelSandal', { type: 'heelSandal', heel: 12 }, 1.35], ['4cm の bootie', { type: 'bootie', heel: 4 }, 1.6], ['足首の帯付き pumps', { type: 'pumps', strap: 0.8 }, 1.35],
 ];
 for (const [name, shoe, limit] of CASES) test(`${name} の着脱で、足が靴を突き抜けない`, async () => {

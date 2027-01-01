@@ -206,7 +206,7 @@ fn wayKey(f: u32, i0: i32) -> vec4f {
   let i = u32(clamp(i0, 0, i32(NWAY) - 1)); let B = look.shoeB[f];
   if (B.x == 10.0) { return WFLAT[i]; }
   let up = ramp(2.0, 6.0, f32(i)) * ramp(10.0, 7.0, f32(i));
-  if (B.x == 7.0) { return mix(WBOOT[i], WBOOTLOW[i], (9.0 - B.y) / 5.0); }
+  if (isBoot(B.x)) { return mix(WBOOT[i], WBOOTLOW[i], clamp((9.0 - B.y) / 5.0, 0.0, 1.4)); }
   var k = mix(mix(WLOW[i], WHIGH[i], min(B.y / 9.0, 1.0)), WSTEEP[i], sat((B.y - 9.0) / 3.0));
   k.z += up * select(select(0.0, 3.8, B.x == 6.0), 3.0, shoeRing(B, look.shoeC[f].z));
   if (B.x == 6.0) { k.w -= 1.3 * up; k.y += 8.0 * up; }   // 舌革を避ける
@@ -268,7 +268,8 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) k: u
   let doff = sh.w > 0.5 && sh.z < 0.999; var tilt = 0.0;
   if (doff) {
     // 着脱: 靴の開口部を通る軌道に沿って足を動かす(履くときは逆順)
-    let u = 1.0 - sh.z; let w = max(1.0 - ease(u / 0.08), ease((u - 0.92) / 0.08)); let W = doffWay(f, u);
+    // 長いブーツは、筒を足首まで下ろし終えるまで足を動かさない
+    let u = select(1.0 - sh.z, max(0.9 - sh.z, 0.0) / 0.9, look.shoeD[f].x > 1.0); let w = max(1.0 - ease(u / 0.08), ease((u - 0.92) / 0.08)); let W = doffWay(f, u);
     for (var i = 0; i < 5; i++) { g.mtp[i] = g.mtp[i] * w - W.y; g.pip[i] *= w; }
     g.lift = g.lift * w + W.z; g.leg.z += W.w; g.leg.x -= 0.5 * ramp(0.03, 0.12, u) * ramp(1.0, 0.8, u); g.inv *= w; g.roll *= w; g.pitch *= w; g.spread *= w;
     worn = 1.0 - ease((u - 0.72) / 0.26); tilt = heelA * worn + W.x + (g.ankle - heelA) * w;

@@ -15,12 +15,12 @@ for (const [name, anatomy] of Object.entries(shapes)) {
     assert.ok(a.max.penetration > 0 && b.max.penetration > 0 && a.last.every((d) => d.loadKg > 5), '床に立った状態を測れている');
     assert.ok(a.finite && b.finite, [...a.bad, ...b.bad].join()); assert.ok(a.max.speed < 3, `速度 ${a.max.speed}`); assert.ok(a.max.penetration < 0.6, `沈み ${a.max.penetration}`); assert.ok(b.max.jointError < 0.6, `骨 ${b.max.jointError}`); assert.ok(b.max.penetration < 1, `沈み ${b.max.penetration}`);
   });
-  for (const type of ['stiletto', 'bootie']) test(`${name}肉付きで ${type} を履いても、靴とタイツがずれず、アンクレットが食い込まない`, async () => {
-    const anklet = type === 'bootie' ? {} : { anklet: pair({ type: 'pearl', thickness: 2.2, slack: 14 }) };
+  for (const type of ['stiletto', 'bootie', 'thighBoot']) test(`${name}肉付きで ${type} を履いても、靴とタイツがずれず、アンクレットが食い込まない`, async () => {
+    const anklet = type !== 'stiletto' ? {} : { anklet: pair({ type: 'pearl', thickness: 2.2, slack: 14 }) };
     const r = await g.sim({ params: { anatomy, shoe: pair({ type }), textile: pair({ type: 'tights' }), ...anklet }, seconds: 2.5, settle: 1.2, read: ['cloth0', 'clothK', 'jewel', 'jc'] });
     const x = r.data.cloth0!, k = r.data.clothK!, J = r.data.jewel!, C = r.data.jc!; let drift = 0, pen = -9;
     for (let i = 0; i < 40 * 78 * 2; i++) drift = Math.max(drift, Math.hypot(x[i * 4]! - k[i * 8 + 4]!, x[i * 4 + 1]! - k[i * 8 + 5]!, x[i * 4 + 2]! - k[i * 8 + 6]!));
-    if (type !== 'bootie') for (const st of [0, 3]) for (let i = 0; i < 64; i++) { const a = (st * 72 + 8 + i) * 4, c = (st * 65 + i) * 4; pen = Math.max(pen, C[c + 3]! - (J[a]! * C[c]! + J[a + 1]! * C[c + 1]! + J[a + 2]! * C[c + 2]!)); }
+    if (type === 'stiletto') for (const st of [0, 3]) for (let i = 0; i < 64; i++) { const a = (st * 72 + 8 + i) * 4, c = (st * 65 + i) * 4; pen = Math.max(pen, C[c + 3]! - (J[a]! * C[c]! + J[a + 1]! * C[c + 1]! + J[a + 2]! * C[c + 2]!)); }
     console.log(`  ${name} ${type}: 靴のずれ ${(r.max.shoeError * 10).toFixed(2)}mm 靴底への沈み ${(r.max.shoeViolation * 10).toFixed(2)}mm 布のずれ ${(drift * 10).toFixed(1)}mm${pen > -9 ? ` 鎖の貫通 ${(pen * 10).toFixed(2)}mm` : ''}`);
     assert.ok(r.finite, r.bad.join()); assert.ok(r.last.every((d) => d.shoeState === 1)); assert.ok(r.max.shoeError < 0.3, `靴 ${r.max.shoeError}`); assert.ok(r.max.jointError < 0.6, `骨 ${r.max.jointError}`);
     assert.ok(drift > 0 && drift < 1.6, `布 ${drift}`); assert.ok(pen < 0.05, `鎖 ${pen}`);

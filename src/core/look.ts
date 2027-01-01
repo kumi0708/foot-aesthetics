@@ -5,7 +5,7 @@ export const LookLayout = new StructLayout('Look', {
   skinA: ['vec4f', 2], skinB: ['vec4f', 2], skinC: ['vec4f', 2],
   nailA: ['vec4f', 10], nailB: ['vec4f', 10], nailC: ['vec4f', 10], nailShape: ['vec4f', 2],
   texA: ['vec4f', 2], texB: ['vec4f', 2], texC: ['vec4f', 2], texD: ['vec4f', 2],
-  shoeA: ['vec4f', 2], shoeB: ['vec4f', 2], shoeC: ['vec4f', 2],
+  shoeA: ['vec4f', 2], shoeB: ['vec4f', 2], shoeC: ['vec4f', 2], shoeD: ['vec4f', 2],
   ankA: ['vec4f', 2], ankB: ['vec4f', 2], ringA: ['vec4f', 2], ringB: ['vec4f', 2],
   lights: ['vec4f', 16], envTop: 'vec4f', envMid: 'vec4f', envBot: 'vec4f',
   bgA: 'vec4f', bgB: 'vec4f', floorA: 'vec4f', floorB: 'vec4f', expo: 'vec4f', grade: 'vec4f', outRes: 'vec4f',
@@ -34,11 +34,17 @@ export function kelvinToRgb(k: number): [number, number, number] {
 /** 靴種ごとの妥当な範囲へヒール高を制限し、前底の厚みを決める。heel は踵と前足部の高低差 */
 export const HEEL_RANGE: Record<Shoe['type'], [number, number]> = {
   none: [0, 0], stiletto: [6, 12], pumps: [3, 10], heelSandal: [5, 12], openToe: [4, 11], ballet: [0, 1], sneaker: [0, 1.2], bootie: [2, 9], wedge: [3, 9], clearHeel: [6, 12], flatSandal: [0, 1.5],
+  midBoot: [2, 9], kneeBoot: [3, 10], ridingBoot: [1.5, 4], laceBoot: [2, 5], westernBoot: [3, 5.5], slouchBoot: [2, 9], overKnee: [2, 10], thighBoot: [4, 10], heelBoot: [6, 10],
 };
+/** 長いブーツの履き口の高さ(足裏から, cm)。ここに無い靴は、足首までの形だけで作る */
+export const BOOT_TOP: Partial<Record<Shoe['type'], number>> = { midBoot: 24, kneeBoot: 39.5, ridingBoot: 39, laceBoot: 25, westernBoot: 31, slouchBoot: 33, overKnee: 54, thighBoot: 62.5, heelBoot: 18 };
+export function bootTop(s: Shoe): number {
+  const t = BOOT_TOP[s.type]; return t ? Math.min(65, Math.max(16.5, t + s.shaft)) : 0;
+}
 export function shoeGeometry(s: Shoe): { heel: number; platform: number } {
   const [lo, hi] = HEEL_RANGE[s.type];
   const heel = Math.min(hi, Math.max(lo, s.heel));
-  const platform = { none: 0, stiletto: 0.4, pumps: 0.45, heelSandal: 0.45, openToe: 0.5, ballet: 0.4, sneaker: 1.0, bootie: 0.7, wedge: 1.4, clearHeel: 1.0, flatSandal: 0.8 }[s.type];
+  const platform = { none: 0, stiletto: 0.4, pumps: 0.45, heelSandal: 0.45, openToe: 0.5, ballet: 0.4, sneaker: 1.0, bootie: 0.7, wedge: 1.4, clearHeel: 1.0, flatSandal: 0.8, midBoot: 0.7, kneeBoot: 0.5, ridingBoot: 0.7, laceBoot: 2.2, westernBoot: 0.6, slouchBoot: 0.6, overKnee: 0.5, thighBoot: 0.6, heelBoot: 0.45 }[s.type];
   return { heel, platform };
 }
 
@@ -76,12 +82,13 @@ export function packLook(s: State, outW: number, outH: number): Float32Array {
     const g = shoeGeometry(x);
     w.set('shoeA', [...hexToLinear(x.color), SHOE_MATERIAL.indexOf(x.material)], f);
     w.set('shoeB', [SHOE_TYPE.indexOf(x.type), g.heel, g.platform, x.heelWidth], f);
-    w.set('shoeC', [x.width, x.toe, x.strap, x.size], f);
+    w.set('shoeC', [x.width, x.toe, x.strap, x.size], f); w.set('shoeD', [bootTop(x), x.ease, 0, 0], f);
   });
   s.anklet.forEach((x, f) => {
+    // 長いブーツの筒の中では、鎖の通るすき間がないので外す
     // 石と真珠は、形が読める最小の太さを保つ
     const min = { none: 0.5, slim: 0.5, double: 0.5, rope: 0.8, diamond: 1.6, pearl: 2, bangle: 1.5 }[x.type];
-    w.set('ankA', [ANKLET_TYPE.indexOf(x.type), METAL.indexOf(x.metal), x.type === 'bangle' ? 0 : CHARM.indexOf(x.charm), x.height], f);
+    w.set('ankA', [bootTop(s.shoe[f as 0 | 1]) ? 0 : ANKLET_TYPE.indexOf(x.type), METAL.indexOf(x.metal), x.type === 'bangle' ? 0 : CHARM.indexOf(x.charm), x.height], f);
     w.set('ankB', [Math.max(min, x.thickness), x.type === 'bangle' ? Math.max(12, x.slack) : x.slack, x.count, 0], f);
   });
   s.toeRing.forEach((x, f) => {

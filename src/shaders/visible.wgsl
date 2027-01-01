@@ -17,6 +17,8 @@
 fn shoeAt(f: u32, q: vec3f) -> f32 { return shoeDist(f, q).x; }
 var<private> resin: f32;
 var<private> jpart: u32;
+var<private> spart: u32;   // 靴のうち、1 = 長いブーツの筒
+fn bootAt(f: u32, p: vec3f) -> f32 { return bootField(f, p, legOf(f, p)).d; }
 
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) g: vec3u) {
@@ -53,7 +55,23 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
           resin = 1.0 / fr;
         }
       }
-      best = h * s; bf = f; id = 4u; break;
+      best = h * s; bf = f; id = 4u; spart = 0u; break;
+    }
+    // 長いブーツの筒
+    var tb = 0.0;
+    for (var k = 0; k < 3 && HAS_BOOT; k++) {
+      let h = bootMarch(f, o, d, tb, best / s, 90); if (h <= 0.0) { break; }
+      if (look.shoeA[f].w == 4.0) {
+        let p0 = o + d * h; let e = 0.12; let b0 = bootAt(f, p0);
+        let g0 = vec3f(bootAt(f, p0 + vec3f(e, 0.0, 0.0)), bootAt(f, p0 + vec3f(0.0, e, 0.0)), bootAt(f, p0 + vec3f(0.0, 0.0, e))) - b0;
+        let fr = 0.24 + 0.76 * pow(1.0 - abs(dot(normalize(g0 + 1e-5), d)), 2.4);
+        if (f32(pcg3(vec3u(g.xy, u32(frame.misc.x) + 47u + u32(k))).x) / 4294967296.0 > fr) {
+          var t2 = h + 0.05; for (var j = 0; j < 30; j++) { let v = bootAt(f, o + d * t2); if (v > 0.01) { break; } t2 += max(-v, 0.05); }
+          tb = t2; continue;
+        }
+        resin = 1.0 / fr;
+      } else { resin = 0.0; }
+      best = h * s; bf = f; id = 4u; spart = 1u; break;
     }
     var j = JHit(-1.0, 9u); if (HAS_JEWEL) { j = jewelHit(f, o, d, best / s, true); }
     if (j.part != 9u) { best = j.t * s; bf = f; id = 5u; jpart = j.part; }
@@ -77,6 +95,6 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     let top = LTOP - 4.5 * cutH;
     tc = marchFoot(bf, toFoot(bf, ray.o), dirToFoot(bf, ray.d), 0.0, best / frame.footS[bf].x + select(0.02, 0.16, id == 3u), 1u, 110, top);
   }
-  let part = select(select(0u, nh.toe, id == 3u), jpart, id == 5u);
+  let part = select(select(select(0u, nh.toe, id == 3u), jpart, id == 5u), spart, id == 4u);
   textureStore(visOut, g.xy, vec4f(best, f32(id | (bf << 3u) | (part << 4u)), resin, tc));
 }

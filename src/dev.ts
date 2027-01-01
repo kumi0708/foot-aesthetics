@@ -1,5 +1,6 @@
 import { Engine } from './gpu/engine.ts';
 import { defaultState } from './core/state.ts';
+import { bootTop } from './core/look.ts';
 import shoeFieldSrc from './shaders/shoefield.wgsl?raw';
 
 const VIEWS: Record<string, number[]> = {
@@ -116,9 +117,10 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     const st = merge(defaultState(), o.params ?? {}); const ph = engine.physics, dir = o.dir ?? 0, every = o.every ?? 6;
     ph.don = [1, 1]; ph.donTarget = [1, 1]; ph.misfit = [false, false]; engine.apply(st); ph.reset(); ph.time = 0;
     for (let i = 0; i < 60; i += 4) ph.run(st, 4);
-    if (dir) { ph.donTarget = [0, 0]; for (let i = 0; i < 300; i += 4) ph.run(st, 4); await engine.device.queue.onSubmittedWorkDone(); }
+    const N = bootTop(st.shoe[0]) ? 360 : 300;   // 長いブーツは、筒を下ろす分だけ長くかかる
+    if (dir) { ph.donTarget = [0, 0]; for (let i = 0; i < N; i += 4) ph.run(st, 4); await engine.device.queue.onSubmittedWorkDone(); }
     ph.donTarget = [dir, dir]; const out = [];
-    for (let i = 0; i < 300; i += every) { ph.run(st, Math.min(4, every)); for (let k = 4; k < every; k += 4) ph.run(st, Math.min(4, every - k)); out.push({ t: (i + every) / 60, on: ph.don[0], foot: await overlap(), diag: (await ph.diagnose())[0], ...(o.trace ? { pose: Array.from((await readBuffer('pose')).slice(0, 32)), shoe: Array.from((await readBuffer('shoeP')).slice(0, 16)) } : {}) }); if (ph.don[0] === dir) break; }
+    for (let i = 0; i < N; i += every) { ph.run(st, Math.min(4, every)); for (let k = 4; k < every; k += 4) ph.run(st, Math.min(4, every - k)); out.push({ t: (i + every) / 60, on: ph.don[0], foot: await overlap(), diag: (await ph.diagnose())[0], ...(o.trace ? { pose: Array.from((await readBuffer('pose')).slice(0, 32)), shoe: Array.from((await readBuffer('shoeP')).slice(0, 16)) } : {}) }); if (ph.don[0] === dir) break; }
     return out;
   };
   /** 1コマずつ進めて描き、ひざの曲がり(度)を [左, 右] で記録する(自動テスト用) */

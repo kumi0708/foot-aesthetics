@@ -65,15 +65,20 @@ fn boxHit(o: vec3f, d: vec3f, lo: vec3f, hi: vec3f) -> vec2f {
 }
 
 fn legGrad(f: u32, l: vec3f) -> vec4f {
-  let a = pose[f].knee.x; let sl = kneeStraight(a, l); let q = (sl - LEG0) / LVOX - 0.5; let b = floor(q); let t = q - b;
+  let a = pose[f].knee.x; let sl = kneeStraight(a, l); let g = legGradS(sl, 0u);
+  return vec4f(qrot(pose[f].legQ, kneeTurn(a, sl, g.xyz)), g.w);
+}
+// 伸ばした脚の座標での勾配。ch: 0 = 肌, 1 = 革の下地
+fn legGradS(sl: vec3f, ch: u32) -> vec4f {
+  let q = (sl - LEG0) / LVOX - 0.5; let b = floor(q); let t = q - b;
   let wx = bsw(t.x); let wy = bsw(t.y); let wz = bsw(t.z); let dx = bswd(t.x); let dy = bswd(t.y); let dz = bswd(t.z);
   let hi = vec3i(LDIM) - 1; var g = vec4f(0.0);
   for (var k = 0; k < 4; k++) { for (var j = 0; j < 4; j++) {
     var e = 0.0; var ed = 0.0;
-    for (var i = 0; i < 4; i++) { let v = textureLoad(legT, clamp(vec3i(b) + vec3i(i, j, k) - 1, vec3i(0), hi), 0).x; e += wx[i] * v; ed += dx[i] * v; }
+    for (var i = 0; i < 4; i++) { let v = textureLoad(legT, clamp(vec3i(b) + vec3i(i, j, k) - 1, vec3i(0), hi), 0)[ch]; e += wx[i] * v; ed += dx[i] * v; }
     g += vec4f(ed * wy[j] * wz[k], e * dy[j] * wz[k], e * wy[j] * dz[k], e * wy[j] * wz[k]);
   } }
-  return vec4f(qrot(pose[f].legQ, kneeTurn(a, sl, g.xyz / LVOX)), g.w);
+  return vec4f(g.xyz / LVOX, g.w);
 }
 // 足の距離場を読むのは、下腿の継ぎ目より下の区間だけ。[t0, t1] をその範囲へ縮める
 fn belowCut(lo: vec3f, ld: vec3f, r: vec2f) -> vec2f {
@@ -81,8 +86,8 @@ fn belowCut(lo: vec3f, ld: vec3f, r: vec2f) -> vec2f {
   let x = (h - lo.y) / ld.y; return select(vec2f(max(r.x, x), r.y), vec2f(r.x, min(r.y, x)), ld.y > 0.0);
 }
 // 脚との交差。曲がったひざの上と下を別々の箱で囲み、両方を覆う区間を進む
-fn legSpan(f: u32, lo: vec3f, ld: vec3f, top: f32) -> vec2f {
-  let a = pose[f].knee.x; let S = shape.legBox[0]; let T = shape.legBox[1]; let hi = min(top, LEG0.y + LEXT.y - 0.3);
+fn legSpan(f: u32, lo: vec3f, ld: vec3f, top: f32, pad: f32) -> vec2f {
+  let w4 = vec4f(-pad, pad, -pad, pad); let a = pose[f].knee.x; let S = shape.legBox[0] + w4; let T = shape.legBox[1] + w4; let hi = min(top, LEG0.y + LEXT.y - 0.3);
   var o = lo; var d = ld; var back = S.z; var up = KS + KL;
   if (a >= 0.01) {
     // 太ももの側は、曲げ終わりから先だけを、太ももに沿う座標で囲む
@@ -96,7 +101,7 @@ fn legSpan(f: u32, lo: vec3f, ld: vec3f, top: f32) -> vec2f {
   return vec2f(min(A.x, B.x), max(A.y, B.y));
 }
 fn marchLeg(f: u32, lo: vec3f, ld: vec3f, t0: f32, t1: f32, ch: u32, steps: i32, top: f32) -> f32 {
-  let bx = legSpan(f, lo, ld, top);
+  let bx = legSpan(f, lo, ld, top, 0.0);
   var t = max(t0, bx.x); let te = min(t1, bx.y); if (t >= te) { return -1.0; }
   for (var i = 0; i < steps; i++) {
     let v = legD(f, lo + ld * t); let h = select(v.x, v.y, ch == 1u);

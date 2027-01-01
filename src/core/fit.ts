@@ -1,3 +1,4 @@
+import { bootTop } from './look.ts';
 import type { Anklet, Shoe, State, ToeRing } from './state.ts';
 
 /** 靴のサイズが足に合わないときの理由。合っていれば null */
@@ -15,8 +16,9 @@ export function ringMisfit(r: ToeRing): string | null {
   if (r.toe > 0 && r.thickness > 2.4) return 'この指には太すぎ、隣の指に当たります';
   return null;
 }
-export function ankletNote(a: Anklet): string | null {
+export function ankletNote(a: Anklet, s?: Shoe): string | null {
   if (a.type === 'none') return null;
+  if (s && bootTop(s)) return '長いブーツを履いている間は、筒の中に隠れるため外しています';
   if (a.type === 'bangle' && a.slack < 12) return 'バングルは足を通すため、ゆとりを12mm以上に補正しています';
   const min = { slim: 0.5, double: 0.5, rope: 0.8, diamond: 1.6, pearl: 2, bangle: 1.5 }[a.type];
   if (a.thickness < min) return `この形では太さを${min}mm以上に補正しています`;

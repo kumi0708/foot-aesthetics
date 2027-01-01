@@ -1,7 +1,8 @@
-const SNX = 112u; const SNY = 224u; const SNZ = 288u; const SVOX = 0.1;
-const SHOE0 = vec3f(-5.6, -0.15, -1.2); const SEXT = vec3f(11.2, 22.4, 28.8);
+const SNX = 112u; const SNY = 256u; const SNZ = 288u; const SVOX = 0.1;
+const SHOE0 = vec3f(-5.6, -0.15, -1.2); const SEXT = vec3f(11.2, 25.6, 28.8);
 // p.w = 屈曲角, a = (装着率, 状態(1 = 甲革, 2 = 帯だけの靴), 尺度, 前底高), o = (履き口の広がり, 足首の帯の開き角, ヒール差, 前底厚)
-struct ShoePose { q: vec4f, p: vec4f, a: vec4f, o: vec4f }
+// 長いブーツ: lq, lp = すねについて動く革を靴の座標へ戻す変換(lp.w = 足裏の高さ), b = (すねについて動く度合い, 履き口の高さ, 足首側の革を断つ中底からの高さ, 下ろした筒のたるみ)
+struct ShoePose { q: vec4f, p: vec4f, a: vec4f, o: vec4f, lq: vec4f, lp: vec4f, b: vec4f }
 
 // 着脱中の靴の変形の逆写像。履き口を広げ、尾錠を外した足首の帯を、後ろの縦帯を軸に左右へ開く
 fn closeShoe(o: vec4f, q: vec3f, upper: bool) -> vec3f {
@@ -41,9 +42,12 @@ fn closeShoe(o: vec4f, q: vec3f, upper: bool) -> vec3f {
   let shaft = o.x < 0.0; let k = 1.0 / (1.0 + abs(o.x) * select(ramp(0.5, 3.8, h), ramp(2.2, 7.0, h), shaft)); let zc = zh + select(4.5, 3.4 + 0.28 * o.z, shaft);
   return vec3f(r.x * k, r.y, zc + (r.z - zc) * k);
 }
+const BLB = 14.0;   // 長いブーツで、足首側の距離場と脚の側の筒を切り替える高さ(下腿の座標)
 const HINGEX = 1.7; const HINGEW = 0.6; const HINGEK = 0.5;   // 開く軸の位置と、中央に残す部分の奥行き
 // closeShoe が書く、変形の境目までの距離。光線が開いた帯を飛び越えないための歩幅の上限
 var<private> openGap: f32 = 1e3;
+// shoeLocal が書く、長いブーツの足首側の革を断つ線。筒を下ろした後だけ正の側が現れる
+var<private> volCut: f32 = -1e3;
 // 足首の帯の中心の高さ(踵の座面から)。踵が上がるほど足首は前へ倒れ、座面からは低くなる
 fn ringH(H: f32) -> f32 { return 2.8 + 6.5 * sqrt(max(1.0 - sq(H / 13.4), 0.0)) - 0.149 * H; }
 
@@ -63,11 +67,23 @@ fn unbendSole(sv: vec2f, s0: f32, len: f32, a: f32, strap: bool) -> vec2f {
   }
   return unbend(sv, s0, len, a);
 }
+// 下ろした筒の縁を測る高さ。縁は中底の坂に沿って前ほど低く、抜ける足のすねに当たらない
+fn mouthH(q: vec3f, H: f32, plat: f32) -> f32 { let s = insoleY(q.z, H, plat); return q.y - s - 0.35 * max(H + plat - s, 0.0); }
 // 足ローカル → 靴ローカル。前足部の屈曲を元へ戻し、サイズの倍率を外す
 fn shoeLocal(S: ShoePose, p: vec3f) -> vec3f {
   var q = qrot(qinv(S.q), p - S.p.xyz);
   let zy = unbendSole(vec2f(q.z, q.y - S.a.w), 14.6, 3.4, S.p.w, S.a.y > 1.5);
-  let r = vec3f(q.x, zy.y + S.a.w, zy.x) / S.a.z;
+  var r = vec3f(q.x, zy.y + S.a.w, zy.x) / S.a.z; volCut = -1e3;
+  if (S.b.z > 0.0) {
+    // 足首を境に、革の付き従う相手を足からすねへなめらかに替える。足首を曲げても筒が脚から離れない
+    let u = (qrot(S.lq, p) + S.lp.xyz) / S.a.z; r = mix(r, u, S.b.x * ramp(5.5, 12.0, u.y - S.lp.w));
+    let h = mouthH(r, S.o.z, S.o.w); if (S.o.w > 0.0) { volCut = (h - S.b.z) * 0.9; }
+    if (S.b.w > 0.0) {
+      // 下ろした筒は、足首のまわりでたるむ
+      let a = atan2(r.z - 5.5, r.x); let k = S.b.w * ramp(S.b.z - 7.5, S.b.z - 5.0, h) * ramp(S.b.z - 0.2, S.b.z - 1.6, h) * (0.5 + 0.5 * sin(r.y * 3.1 + 1.1 * sin(a * 2.0 + 0.6) + 0.5 * sin(a * 3.0)));
+      r = vec3f(r.x * (1.0 - 0.13 * k), r.y, 5.5 + (r.z - 5.5) * (1.0 - 0.10 * k));
+    }
+  }
   if (SHOE_OPEN && abs(S.o.x) + S.o.y > 0.001) { return closeShoe(S.o, r, S.a.y < 1.5); }
   return r;
 }

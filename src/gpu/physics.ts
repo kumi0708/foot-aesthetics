@@ -3,7 +3,7 @@ import { StructLayout } from './layout.ts';
 import type { Kernel } from './kernel.ts';
 import type { GpuTimer } from './timer.ts';
 import { shoeMisfit } from '../core/fit.ts';
-import { shoeGeometry } from '../core/look.ts';
+import { bootTop, shoeGeometry } from '../core/look.ts';
 import { MOTION, type State } from '../core/state.ts';
 
 export const MotionLayout = new StructLayout('Motion', {
@@ -23,6 +23,8 @@ export interface FootDiag { jointError: number; penetration: number; speed: numb
 /** 固定時間刻みの GPU 物理。CPU は目標の種類と時刻だけを渡し、骨の状態には触れない。 */
 /** 靴の着脱に掛ける時間(秒) */
 export const DON_TIME = 3.4;
+/** 長いブーツは、装着率がここへ下がるまでの間に筒を足首まで下ろし、それから足を抜く */
+const SHAFT_DOWN = 0.9;
 /** 歩行の周期(秒)・1周期で進む距離(cm)・歩き始めに掛ける時間(秒)。周期と距離は physics.wgsl と同じ値 */
 const GAIT = { period: 1.25, stride: 80, ramp: 1.5 };
 export class Physics {
@@ -77,7 +79,7 @@ export class Physics {
   encode(enc: GPUCommandEncoder, s: State, steps: number, timer?: GpuTimer) {
     const p = s.physics, m = s.motion;
     // 前の靴の位置が、初期化直後の接地計算へ混ざらないようにする
-    if (this.resetPending) this.device.queue.writeBuffer(this.buf.shoeP!, 0, Float32Array.from({ length: 32 }, (_, i) => (i % 16 === 3 ? 1 : 0)));
+    if (this.resetPending) this.device.queue.writeBuffer(this.buf.shoeP!, 0, Float32Array.from({ length: 56 }, (_, i) => (i % 28 === 3 ? 1 : 0)));
     for (let k = 0; k < Math.min(steps, MAX_STEPS); k++) {
       const dt = DT * m.timeScale; if (!this.fitting) this.advance(s, dt);
       // モデル立ちの足は前後にずれているので、着脱はそろえて立ってから始める
@@ -102,7 +104,7 @@ export class Physics {
           else if (!bad && this.misfit[i]) { this.misfit[i] = false; this.donTarget[i] = 1; }
         }
         const d = m.mode === 'stand' && this.pose > 0 && this.don[i] === 1 ? 0 : this.donTarget[i] - this.don[i];
-        this.don[f as 0 | 1] += Math.sign(d) * Math.min(Math.abs(d), (DT * m.timeScale) / DON_TIME);
+        this.don[f as 0 | 1] += Math.sign(d) * Math.min(Math.abs(d), ((DT * m.timeScale) / DON_TIME) * (bootTop(x) && this.don[i] > SHAFT_DOWN ? 0.16 : 1));
         // 最後の値: 0 = 裸足, 1 = 趾が自由な靴, 2 = 甲革や鼻緒が趾の付け根を押さえる靴
         put('shoe', [g.heel, g.platform, this.don[f as 0 | 1], x.type === 'none' ? 0 : x.type === 'heelSandal' ? 1 : 2], f);
       });

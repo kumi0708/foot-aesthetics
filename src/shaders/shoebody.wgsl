@@ -12,11 +12,20 @@
 @bind var shoeT: texture_3d<f32>;
 @bind var lin: sampler;
 
+const ID = vec4f(0.0, 0.0, 0.0, 1.0);
 fn shoeState(f: u32) -> f32 { let k = look.shoeB[f].x; return select(1.0, 2.0, k == 3.0 || k == 9.0 || k == 10.0); }
 // 靴底に触れる趾の点: 0-4 = 先端(爪の側), 5-9 = 腹
 fn toePoint(P: FootPose, i: u32) -> vec3f {
   let T = P.toes[i % 5u]; let r = T.base.w;
   return bodyForward(P, toeForward(T, select(vec3f(0.0, -0.45 * r, T.seg.z - 0.7 * r), vec3f(0.0, 0.25 * r, T.seg.z), i < 5u)));
+}
+// 長いブーツの、脚について動く部分。脱ぐときは筒を足首まで下ろしてから、短いブーツと同じ道筋で足を抜く
+fn withShaft(f: u32, s: ShoePose, on: f32) -> ShoePose {
+  var r = s; let D = look.shoeD[f]; if (D.x < 1.0) { return r; }
+  let P = pose[f]; let Q = poseShoe[f];
+  r.lq = qmul(Q.legQ, qinv(P.legQ)); r.lp = vec4f(Q.legP.xyz - qrot(r.lq, P.legP.xyz), Q.legP.y);
+  let down = ramp(0.985, 0.90, on);
+  r.b = vec4f(ramp(0.82, 0.90, on), mix(D.x, BLB, down), 11.2 + 9.0 * ramp(0.90, 0.92, on), ramp(0.93, 0.88, on)); return r;
 }
 fn wornPose(f: u32) -> ShoePose {
   let P = pose[f]; let Q = poseShoe[f];
@@ -29,19 +38,20 @@ fn wornPose(f: u32) -> ShoePose {
   for (var i = 0u; i < 10u; i++) { let c = qrot(qinv(q), toePoint(P, i) - o) - hinge; press = min(press, atan2(c.y, max(c.z, 1.5)) + 0.015); }
   // 1〜2度に満たない曲げは見えないので平らとみなし、描画側の曲げの計算を省けるようにする
   let b = min(max(up, 0.0), press); let bend = b * ramp(0.01, 0.035, abs(b));
-  return ShoePose(q, vec4f(o, clamp(bend, -0.25, 1.15)), vec4f(1.0, shoeState(f), look.shoeC[f].w, look.shoeB[f].z + 0.6), vec4f(0.0));
+  return withShaft(f, ShoePose(q, vec4f(o, clamp(bend, -0.25, 1.15)), vec4f(1.0, shoeState(f), look.shoeC[f].w, look.shoeB[f].z + 0.6), vec4f(0.0), ID, vec4f(0.0), vec4f(0.0)), 1.0);
 }
 // 装着率から、履き口の広がりと足首の帯の開きを決める。足が抜けたら革は元の形へ戻り、外した帯は開いたまま残る
 fn openOf(f: u32, on: f32) -> vec4f {
-  let B = look.shoeB[f]; let u = 1.0 - on; let k = select(select(0.15, -0.60, B.x == 6.0), -0.65, B.x == 7.0);
-  return vec4f(k * ramp(0.0, 0.07, u) * ramp(0.80, 0.62, u), 1.15 * f32(shoeRing(B, look.shoeC[f].z)) * ramp(0.0, 0.10, u), B.y, B.z);
+  let B = look.shoeB[f]; let u = 1.0 - on; let k = select(select(0.15, -0.60, B.x == 6.0), -0.65, isBoot(B.x));
+  let tall = look.shoeD[f].x > 1.0;   // 長いブーツは筒を下ろしてから開き、足が抜けきるまで閉じない
+  return vec4f(k * select(ramp(0.0, 0.07, u) * ramp(0.80, 0.62, u), ramp(0.10, 0.16, u) * ramp(0.92, 0.78, u), tall), 1.15 * f32(shoeRing(B, look.shoeC[f].z)) * ramp(0.0, 0.10, u), B.y, B.z);
 }
 fn rotq(q: vec4f, w: vec3f) -> vec4f { return normalize(q + 0.5 * vec4f(w * q.w + cross(w, q.xyz), -dot(w, q.xyz))); }
 
 @compute @workgroup_size(1)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let f = gid.x; let kind = look.shoeB[f].x; let o = f * 8u + 6u;
-  let rest = ShoePose(vec4f(0.0, 0.0, 0.0, 1.0), vec4f(0.0), vec4f(1.0, 0.0, max(look.shoeC[f].w, 0.5), look.shoeB[f].z + 0.6), vec4f(0.0));
+  let rest = ShoePose(vec4f(0.0, 0.0, 0.0, 1.0), vec4f(0.0), vec4f(1.0, 0.0, max(look.shoeC[f].w, 0.5), look.shoeB[f].z + 0.6), vec4f(0.0), ID, vec4f(0.0), vec4f(0.0));
   // 木型を取る間は、靴を基準位置に固定して足だけを中底に落ち着かせる
   if (mo.man2.z > 0.5) { shoeP[f] = rest; return; }
   if (kind < 0.5) { shoeP[f] = rest; diag[o] = vec4f(diag[o].x, 0.0, 0.0, 0.0); return; }
@@ -90,6 +100,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     for (var i = 0; i < 18 && on > 0.3; i++) {
       let L = qrot(qinv(q), pts[i] - x) + com; let u = closeShoe(open, L / sc, shoeState(f) < 1.5);
       if (!shoeIn(u)) { continue; }
+      volCut = select(-1e3, (mouthH(u, H, look.shoeB[f].z) - 11.2) * 0.9, look.shoeD[f].x > 1.0);
       let e = shoeDist(f, u);
       // 甲革の近くで木型の外へ出ようとする点だけが靴を押す
       if (e.y > 0.03 && e.y < 1.4 && e.x < 0.42) {
@@ -117,7 +128,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   }
   shoeV[f * 2u] = vec4f(v, 0.0); shoeV[f * 2u + 1u] = vec4f(w, 0.0);
   let bend = mix(0.0, W.p.w, hold);
-  shoeP[f] = ShoePose(q, vec4f(x - qrot(q, com), bend), vec4f(on, shoeState(f), sc, look.shoeB[f].z + 0.6), open);
+  shoeP[f] = withShaft(f, ShoePose(q, vec4f(x - qrot(q, com), bend), vec4f(on, shoeState(f), sc, look.shoeB[f].z + 0.6), open, ID, vec4f(0.0), vec4f(0.0)), on);
   let err = distance(x, W.p.xyz + qrot(W.q, com));
   diag[o] = vec4f(diag[o].x, err, 2.0, viol);
 }

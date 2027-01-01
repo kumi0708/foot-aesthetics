@@ -30,8 +30,8 @@ fn evalFoot(f: u32, p: vec3f) -> vec2f {
     // 尾錠を外して開いた帯は足に触れないので、その高さでは皮膚を押さない
     let loose = SHOE_OPEN && S.o.y > 0.2 && dot(qrot(S.q, vec3f(0.0, 1.0, 0.0)), p - S.p.xyz) / S.a.z > S.o.z + S.o.w + ringH(S.o.z) - 2.9;
     if (shoeIn(q) && !loose) {
-      let v = textureSampleLevel(shoeT, lin, shoeUV(f, q), 0.0); let cut = v.z;
-      let e = vec2f(min(v.x, shoeSheet(v.y, v.z, look.shoeB[f].x == 6.0)), v.y + sunk);
+      let v = textureSampleLevel(shoeT, lin, shoeUV(f, q), 0.0); let cut = max(v.z, volCut);
+      let e = vec2f(min(v.x, shoeSheet(v.y, cut, look.shoeB[f].x == 6.0)), v.y + sunk);
       // 甲革に覆われた範囲と中底より下では必ず内側に留め、履き口の外では緩める
       let open = max(ramp(-0.35, 0.05, cut) * ramp(-0.25, 0.1, q.y - insoleY(q.z, look.shoeB[f].y, look.shoeB[f].z)), 1.0 - ramp(0.965, 1.0, S.a.x));
       let c = e.y + 0.035 - max(e.x - 0.14, 0.0) * 1.6 * open;

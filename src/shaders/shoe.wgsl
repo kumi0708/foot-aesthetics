@@ -8,6 +8,7 @@ fn uni(a: ShoeD, d: f32, reg: f32) -> ShoeD { if (d < a.d) { return ShoeD(d, a.l
 // 履き口: 負の側に革がある
 fn topline(kind: u32, p: vec3f, I: f32, zh: f32, H: f32) -> f32 {
   let h = p.y - I; let x = p.x - 0.35;
+  if (kind > 10u) { return -6.0; }   // 長いブーツは、脚の側の筒へそのまま続く
   if (kind == 7u) { return h - 11.2 - 0.5 * sin(p.z * 0.5); }                             // ショートブーツ
   if (kind == 6u) { return smin(h - 6.4 - 0.10 * abs(p.z - 5.0) * step(p.z, 5.0), 12.3 - p.z, 1.6); }   // スニーカー
   var vz = 18.3; var back = 5.0; var side = 2.5;
@@ -60,7 +61,14 @@ fn shoeSDF(f: u32, P: FootPose, p0: vec3f) -> ShoeD {
     }
     hull = mix(h0, hull, taut);
   }
-  let toeU = select(U.y, 0.12 * U.y, kind == 6u || sandal);
+  let tall = kind > 10u; let L = legInv(poseShoe[f].legQ, poseShoe[f].legP, p);
+  if (tall) {
+    // 革は踵からアキレス腱のくびれへ落ち込まず、ふくらはぎの下までなめらかに渡る
+    let A = vec3f(0.0, H + plat + 3.3, zh + 2.75); let B = qrot(poseShoe[f].legQ, vec3f(0.0, 15.5, 3.95)) + poseShoe[f].legP.xyz;
+    let c = segDist(p, A, B); hull = smin(hull, c.x - mix(2.45, 2.0, c.y) + 3.0 * sq(ramp(7.5, 13.5, L.y)), 2.0);
+    if (L.y > 5.0) { hull -= bootEase(S.x, L, look.shoeD[f].y); }
+  }
+  let toeU = select(U.y, 0.12 * U.y, kind == 6u || sandal) * select(1.0, 0.3, kind == 13u || kind == 14u);
   let zt = select(mix(25.3, 27.0, U.y), select(25.7, 25.0, sandal), kind == 6u || sandal) - select(0.0, 0.5, kind == 5u);
   // --- 木型 ---
   // 踵の革は、丸い踵に沿って下で巻き込ませず、いちばん張り出す高さの輪郭をほぼ垂直に底まで下ろす
@@ -96,8 +104,9 @@ fn shoeSDF(f: u32, P: FootPose, p0: vec3f) -> ShoeD {
   }
   // スニーカーの甲革は底の縁まで下ろし、ふまずの脇に隙間を残さない
   if (kind == 6u) { last = smin(last, max(out + 0.02 + 0.16 * sq(max(p.y - I, 0.0)), p.y - I - 2.4), 0.9); r.last = smax(last, I - 0.05 - p.y, 0.25); }
-  var th = select(0.32, 0.5, kind == 10u); var bot = I - th; var ext = 0.10;
+  var th = select(0.32, 0.5, kind == 10u); if (kind == 14u) { th = plat - 0.05; } var bot = I - th; var ext = 0.10;
   if (kind == 6u) { bot = 0.55 * sq(sat((p.z - 20.5) / 6.0)) + 0.25 * sq(sat((3.0 - p.z) / 3.0)); ext = 0.24; }
+  if (kind == 14u) { bot += 0.35 * sq(sat((p.z - 20.0) / 6.0)); ext = 0.20; }
   if (kind == 8u) { bot = min(0.45 * sq(sat((p.z - 19.0) / 6.0)), I - 0.3); ext = 0.14; }
   if (kind == 5u || kind == 10u) { bot = min(bot, 0.25 * sq(sat((p.z - 19.5) / 6.0))); ext = 0.12; }
   let slabTop = p.y - (I + select(-0.03, 0.22 + 0.30 * ramp(20.0, 25.0, p.z) + 0.16 * ramp(6.0, 1.0, p.z), kind == 6u && out > -0.25));
@@ -106,14 +115,14 @@ fn shoeSDF(f: u32, P: FootPose, p0: vec3f) -> ShoeD {
   // 足の載る上面は中敷として区別する
   r = uni(r, slab, select(2.0, 1.0, kind != 6u && p.y > I - 0.2 / tilt && out < -0.05));
   // --- ヒール ---
-  if (kind == 1u || kind == 2u || kind == 3u || kind == 4u || kind == 9u || kind == 7u) {
+  if (kind == 1u || kind == 2u || kind == 3u || kind == 4u || kind == 9u || kind == 7u || tall) {
     let topY = insoleY(zh + 1.2, H, plat) - 0.15; let h = sat(p.y / topY);
-    let block = kind == 2u || kind == 7u || kind == 9u;
-    let rt = select(0.42, select(1.55, 1.75, kind == 9u), block) * S.w;
+    let flat = kind == 13u || kind == 14u; let block = kind == 2u || kind == 7u || kind == 9u || kind == 11u || flat || kind == 15u || kind == 16u;
+    let rt = select(0.42, select(select(select(1.55, 1.75, kind == 9u), 2.30, flat), 1.80, kind == 15u), block) * S.w;
     // 細いヒールは下半分をほぼ同じ太さに保ち、上で踵の幅へ広がる。後ろの線は踵からまっすぐ下ろす
     let r0 = mix(rt, 2.45, select(0.20 * h + 0.80 * pow(h, 3.6), 0.45 * h + 0.55 * h * h, block));
     let rx = r0; let rz = r0 * select(1.0, 0.92, block);
-    let zb = zh - 2.5 + 0.40 * (1.0 - h);
+    let zb = zh - 2.5 + select(0.40, 0.95, kind == 15u) * (1.0 - h);   // ウエスタンは後ろを斜めに削ぐ
     let cz = zb + rz;
     let q = vec2f(p.x / rx, (p.z - cz) / rz);
     var ql = length(q);
@@ -149,6 +158,7 @@ fn shoeSDF(f: u32, P: FootPose, p0: vec3f) -> ShoeD {
       let lace = max(min(l1, l2), abs(lx) - 1.75);
       r = uni(r, max(lace, 11.0 - p.z) * 0.85, 5.0);
     }
+    if (kind == 14u) { r = uni(r, max(laceD(p, last, L.y + 99.0), I + 2.4 - p.y), 5.0); }
     if (kind == 5u) {
       let bc = vec3f(0.35, 0.0, 18.55); let q = vec3f(p.x - bc.x, last - 0.28, p.z - bc.z);
       let lobe = length(vec3f((abs(q.x) - 0.62) / 0.62, q.y / 0.15, q.z / (0.17 + 0.32 * sat(abs(q.x) / 1.2)))) - 1.0;

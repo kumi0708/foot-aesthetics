@@ -4,7 +4,7 @@ import { open, pair } from './helper.ts';
 let g: Awaited<ReturnType<typeof open>>;
 before(async () => { g = await open(); }); after(async () => { await g.close(); assert.deepEqual(g.logs, [], 'コンソールにエラーがない'); });
 
-for (const type of ['stiletto', 'pumps', 'heelSandal', 'openToe', 'ballet', 'sneaker', 'bootie', 'wedge', 'clearHeel', 'flatSandal']) test(`${type} を履いて立つと、足と靴がずれない`, async () => {
+for (const type of ['stiletto', 'pumps', 'heelSandal', 'openToe', 'ballet', 'sneaker', 'bootie', 'wedge', 'clearHeel', 'flatSandal', 'midBoot', 'kneeBoot', 'ridingBoot', 'laceBoot', 'westernBoot', 'slouchBoot', 'overKnee', 'thighBoot', 'heelBoot']) test(`${type} を履いて立つと、足と靴がずれない`, async () => {
   const r = await g.sim({ params: { shoe: pair({ type }) }, seconds: 2.5, settle: 1.2 });
   console.log(`  ${type}: 靴のずれ ${(r.max.shoeError * 10).toFixed(1)}mm 骨のずれ ${(r.max.jointError * 10).toFixed(1)}mm`);
   assert.ok(r.finite, r.bad.join()); assert.ok(r.max.shoeError < 0.3, `靴 ${r.max.shoeError}`); assert.ok(r.max.jointError < 0.6, `骨 ${r.max.jointError}`); assert.ok(r.max.penetration < 0.6, `中底への沈み ${r.max.penetration}`); assert.ok(r.last.every((d) => d.shoeState === 1));
@@ -20,12 +20,12 @@ for (const [type, mode, limit] of [['heelSandal', 'toeCurl', 0.3], ['flatSandal'
 });
 test('脱いだ靴は床に静かに残る', async () => {
   const r = await g.sim({ params: { shoe: pair({ type: 'pumps' }) }, seconds: 5, don: 0, read: ['shoeP'] });
-  assert.ok(r.finite); assert.deepEqual(r.don, [0, 0]); for (const f of [0, 1]) { const y = r.data.shoeP![f * 16 + 5]!; console.log(`  高さ ${y.toFixed(2)}cm`); assert.ok(Math.abs(y) < 3, `高さ ${y}`); }
+  assert.ok(r.finite); assert.deepEqual(r.don, [0, 0]); for (const f of [0, 1]) { const y = r.data.shoeP![f * 28 + 5]!; console.log(`  高さ ${y.toFixed(2)}cm`); assert.ok(Math.abs(y) < 3, `高さ ${y}`); }
 });
 test('足を抜く途中も、靴は床の位置に留まり足が突き抜けない', async () => {
   for (const seconds of [0.7, 1.4, 2.1]) {
     const r = await g.sim({ params: { shoe: pair({ type: 'pumps' }) }, seconds, settle: 0.2, don: 0, read: ['shoeP'] });
-    const move = Math.max(...[0, 1].map((f) => Math.hypot(...r.data.shoeP!.slice(f * 16 + 4, f * 16 + 7)))); const v = Math.max(...r.last.map((d) => d.shoeViolation));
+    const move = Math.max(...[0, 1].map((f) => Math.hypot(...r.data.shoeP!.slice(f * 28 + 4, f * 28 + 7)))); const v = Math.max(...r.last.map((d) => d.shoeViolation));
     console.log(`  ${seconds}秒: 置いた位置からのずれ ${move.toFixed(2)}cm 足の突き出し ${(v * 10).toFixed(1)}mm`); assert.ok(r.finite); assert.ok(move < 3, `ずれ ${move}`); assert.ok(v < 0.8, `突き出し ${v}`);
   }
 });

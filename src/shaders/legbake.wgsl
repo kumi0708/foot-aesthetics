@@ -36,10 +36,11 @@ fn muscle(l: vec3f) -> f32 {
 @compute @workgroup_size(4, 4, 4)
 fn main(@builtin(global_invocation_id) g: vec3u) {
   let l = LEG0 + (vec3f(g) + 0.5) * LVOX;
-  var d = 0.0;
-  if (l.y < 41.0) { d = loft(1u, l.x, l.z, l.y).d; }
+  var d = 0.0; var s = 0.0;   // s = 革の下地。張った革は、腱や筋の細かな起伏を写さない
+  if (l.y < 41.0) { d = loft(1u, l.x, l.z, l.y).d; s = d; }
   if (l.y > 35.0) {
     var t = loft(7u, l.x, l.z, l.y).d;
+    let u = smin(t, ellipsoid(l - vec3f(0.0, 46.5, 6.75 + shape.tendon.w), vec3f(2.6, 8.0, 1.8)), 2.6); s = mix(s, u, ramp(35.0, 41.0, l.y));
     // ひざ: 膝蓋骨と、その下の腱、左右のくぼみ、裏側のくぼみ、内側の筋のふくらみ
     let m = shape.tendon.z; let q = l - vec3f(0.0, 0.0, shape.tendon.w);
     t = smin(t, ellipsoid(q - vec3f(-0.05, 48.2, 7.80 + 0.42 * m), vec3f(1.9, 2.15, 1.25)), 0.95);
@@ -51,5 +52,5 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     d = mix(d, t, ramp(35.0, 41.0, l.y));
   }
   d -= muscle(l) * shape.leg.x;
-  textureStore(legOut, g, vec4f(d, 0.0, 0.0, 0.0));
+  textureStore(legOut, g, vec4f(d, smin(s, d, 0.25), 0.0, 0.0));
 }

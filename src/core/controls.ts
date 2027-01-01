@@ -49,10 +49,11 @@ export const STUDIOS: Studio[] = [
     head('繊維'), r('textile.$.transmission', '透過率', 0, 1, 0.01), r('textile.$.fiber', '繊維の太さ', 0, 1, 0.01), r('textile.$.density', '編み密度', 0, 1, 0.01), r('textile.$.gloss', '光沢', 0, 1, 0.01),
     head('物性'), r('textile.$.stretch', '伸縮性', 0, 1, 0.01), r('textile.$.friction', '摩擦', 0, 1, 0.01) ] },
   { id: 'footwear', name: 'Footwear', ja: '靴', side: true, ctls: [
-    sel('shoe.$.type', '種類', [['none', '未着用'], ['stiletto', 'ピンヒール'], ['pumps', 'パンプス'], ['heelSandal', 'ヒールサンダル'], ['openToe', 'オープントゥ'], ['ballet', 'バレエシューズ'], ['sneaker', 'スニーカー'], ['bootie', 'ショートブーツ'], ['wedge', 'ウェッジソール'], ['clearHeel', 'クリアヒール'], ['flatSandal', 'フラットサンダル']]),
+    sel('shoe.$.type', '種類', [['none', '未着用'], ['stiletto', 'ピンヒール'], ['pumps', 'パンプス'], ['heelSandal', 'ヒールサンダル'], ['openToe', 'オープントゥ'], ['ballet', 'バレエシューズ'], ['sneaker', 'スニーカー'], ['bootie', 'ショートブーツ'], ['wedge', 'ウェッジソール'], ['clearHeel', 'クリアヒール'], ['flatSandal', 'フラットサンダル'], ['heelBoot', 'ヒールブーツ'], ['midBoot', 'ミドルブーツ'], ['kneeBoot', 'ロングブーツ'], ['ridingBoot', 'ジョッキーブーツ'], ['laceBoot', '編み上げブーツ'], ['westernBoot', 'ウエスタンブーツ'], ['slouchBoot', 'ルーズブーツ'], ['overKnee', 'ニーハイブーツ'], ['thighBoot', 'サイハイブーツ']]),
     sel('shoe.$.material', '素材', [['enamel', 'エナメル'], ['leather', 'レザー'], ['suede', 'スエード'], ['satin', 'サテン'], ['resin', '透明樹脂'], ['metallic', 'メタリック'], ['rubber', 'ゴム']]),
     col('shoe.$.color', '色'), act('don', '履く'), act('doff', '脱ぐ'), { k: 'info', id: 'shoe' },
-    head('形'), r('shoe.$.heel', 'ヒールの高さ', 0, 15, 0.1, 'cm'), r('shoe.$.heelWidth', 'ヒールの幅', 0.7, 1.4, 0.01, '×'), r('shoe.$.width', '靴幅', 0.9, 1.1, 0.01, '×'), r('shoe.$.toe', 'つま先の尖り', 0, 1, 0.01), r('shoe.$.strap', 'ストラップ', 0, 1, 0.01), r('shoe.$.size', 'サイズ', 0.88, 1.14, 0.01, '×') ] },
+    head('形'), r('shoe.$.heel', 'ヒールの高さ', 0, 15, 0.1, 'cm'), r('shoe.$.heelWidth', 'ヒールの幅', 0.7, 1.4, 0.01, '×'), r('shoe.$.width', '靴幅', 0.9, 1.1, 0.01, '×'), r('shoe.$.toe', 'つま先の尖り', 0, 1, 0.01), r('shoe.$.strap', 'ストラップ', 0, 1, 0.01), r('shoe.$.size', 'サイズ', 0.88, 1.14, 0.01, '×'),
+    head('ブーツの筒（ショートブーツ以外のブーツで有効）'), r('shoe.$.shaft', '丈の調整', -6, 6, 0.1, 'cm'), r('shoe.$.ease', '筒のゆとり', 0, 1, 0.01) ] },
   { id: 'jewelry', name: 'Jewelry', ja: '宝飾', side: true, ctls: [
     head('アンクレット'),
     sel('anklet.$.type', '種類', [['none', '未着用'], ['slim', '細身'], ['double', '二連'], ['rope', 'ロープ'], ['diamond', 'ダイヤモンド'], ['pearl', 'パール'], ['bangle', 'バングル']]),

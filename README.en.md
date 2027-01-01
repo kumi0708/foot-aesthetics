@@ -203,6 +203,22 @@ A last is built from the outline of the foot once it has settled at the heel hei
 | ![Sneaker, leather](docs/images/tech/shoe-sneaker.jpg) | ![Bootie, suede](docs/images/tech/shoe-bootie.jpg) | ![Wedge, leather](docs/images/tech/shoe-wedge.jpg) | ![Clear heel, resin](docs/images/tech/shoe-clearHeel.jpg) | ![Flat sandal, leather](docs/images/tech/shoe-flatSandal.jpg) |
 | Sneaker, leather | Bootie, suede | Wedge, leather | Clear heel, resin | Flat sandal, leather |
 
+### Boots
+
+Nine styles, from ankle height to thigh height. Up to the ankle they use the same distance field as the other shoes. Above it, the shaft stands off the leg surface by a set ease, so it follows the shin and knee, and the leather creases behind a bent knee. Sliders adjust the shaft height and ease.
+
+| ![Heeled ankle boots, leather](docs/images/tech/boot-heelBoot.jpg) | ![Mid-calf boots, leather](docs/images/tech/boot-midBoot.jpg) | ![Knee-high boots, leather](docs/images/tech/boot-kneeBoot.jpg) |
+|:---:|:---:|:---:|
+| Heeled ankle boots, leather | Mid-calf boots, leather | Knee-high boots, leather |
+| ![Riding boots, leather](docs/images/tech/boot-ridingBoot.jpg) | ![Lace-up boots, leather](docs/images/tech/boot-laceBoot.jpg) | ![Western boots, leather](docs/images/tech/boot-westernBoot.jpg) |
+| Riding boots, leather | Lace-up boots, leather | Western boots, leather |
+| ![Slouch boots, suede](docs/images/tech/boot-slouchBoot.jpg) | ![Over-the-knee boots, suede](docs/images/tech/boot-overKnee.jpg) | ![Thigh-high boots, patent](docs/images/tech/boot-thighBoot.jpg) |
+| Slouch boots, suede | Over-the-knee boots, suede | Thigh-high boots, patent |
+
+To take them off, the shaft slides down to the ankle before the foot comes out.
+
+### Taking shoes off
+
 Taking the shoes off. The leather flexes and the opening widens. On shoes with straps, the straps open too.
 
 | ![0 s](docs/images/tech/doff-0.jpg) | ![0.8 s](docs/images/tech/doff-1.jpg) | ![1.5 s](docs/images/tech/doff-2.jpg) |
@@ -275,7 +291,7 @@ The toolbar offers before/after comparison, presets (with JSON import and export
 
 ## Source layout
 
-- `src/shaders/` — WGSL (49 files, about 4,300 lines)
+- `src/shaders/` — WGSL (50 files, about 4,500 lines)
 - `src/gpu/` — render and physics passes
 - `src/anatomy/` — skeleton and cross-section coefficients
 - `src/core/`, `src/ui/` — settings, presets, interface
@@ -318,7 +334,7 @@ npm run test:gpu
 ```
 
 - `npm test` (21 tests): saving and validating settings, undo, shape coefficients, presets and size checks.
-- `npm run test:gpu` (97 tests): uses your installed Chrome to check joint error and NaN across all motions, knee angles and smoothness when standing and walking, fitting and removing shoes, standing, walking, shoes and tights at the thinnest and fullest body shapes, overlap between foot and shoe while they come on and off, chips in the rim of an empty shoe, still images staying identical when drawn in parts, slipping and lifting of tights, fabric covering the gaps between toes, toes sinking into the sole, chain stretch and penetration, poses not jumping when the motion changes, planted feet neither sliding nor bouncing while walking (bare, stilettos, sneakers), walking outlines staying close to a fully rendered frame, the standing pose settling without sway, reproducibility, and rendered output. It needs a GPU, so GitHub Actions does not run it.
+- `npm run test:gpu` (122 tests): uses your installed Chrome to check joint error and NaN across all motions, knee angles and smoothness when standing and walking, fitting and removing all 19 shoe types, skin never showing through tall boot shafts (nine poses, body shapes and settings, front and back), standing, walking, shoes and tights at the thinnest and fullest body shapes, overlap between foot and shoe while they come on and off, chips in the rim of an empty shoe, still images staying identical when drawn in parts, slipping and lifting of tights, fabric covering the gaps between toes, toes sinking into the sole, chain stretch and penetration, poses not jumping when the motion changes, planted feet neither sliding nor bouncing while walking (bare, stilettos, sneakers), walking outlines staying close to a fully rendered frame, the standing pose settling without sway, reproducibility, and rendered output. It needs a GPU, so GitHub Actions does not run it.
 
 The worst values seen in the GPU tests were a joint error of 3.1 mm in motion (6.2 mm with physics settings at their limits), 0.1% stretch in total chain length, and 0 mm penetration of the anklet's core into the skin. While a walking foot is on the ground, the vertical acceleration of the heel and the ball peaked at 870 cm/s² (about 2,260 cm/s² at the ball in the previous version).
 
@@ -329,6 +345,7 @@ The worst values seen in the GPU tests were a joint error of 3.1 mm in motion (6
 - In motion, reflected jewelry is drawn as a thin tube without individual links or stones, and jewelry is left out of indirect light. Still images compute both in full detail.
 - The legs are modeled up to mid-thigh. In wide shots, the top edge dissolves into the background. Thighs bend with the knee angle but have no bone or muscle physics, and the movement of soft flesh there is not simulated.
 - While a shoe goes on or comes off, the foot and shoe shapes overlap by up to about 1.3 cm. The skin is pressed to the inside of the leather when drawn, so it does not show outside. No hands are drawn, and undoing the laces or buckle is not shown.
+- When tall boots come off, the shaft stays slouched at the ankle and the boots are left on the floor that way. An empty shaft standing up or flopping over is not simulated. Anklets are removed while tall boots are worn.
 - In close-ups of an empty ankle boot from above, a few stray pixels can remain deep inside.
 - While walking, the toes can sink up to about 4 mm into the insole for a moment. Skin is drawn no lower than the insole, so it never shows outside the shoe.
 - The two strands of a double chain do not collide with each other.

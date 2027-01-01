@@ -1,0 +1,55 @@
+// 長いブーツの筒。脚の革の下地(legT の2番目)から一定の厚みで立ち上げるので、ひざや足首を曲げても脚に付いて動く。
+// 下腿の座標で BLB より下は靴の距離場、上はここが受け持ち、境目の少し上までを混ぜて段をなくす
+struct BootF { d: f32, last: f32, cut: f32, lace: f32 }
+
+// 履き口の線。正の側に革はない。q = 伸ばした脚の座標
+fn bootCut(f: u32, q: vec3f) -> f32 {
+  let k = look.shoeB[f].x; var top = shoeP[f].b.y; let fz = (q.z - KZ) / 4.0; let fr = fz / sqrt(1.0 + 0.6 * fz * fz); let sx = -q.x / 4.5; let side = sx / sqrt(1.0 + 0.6 * sx * sx);
+  if (k == 12.0) { top += 0.7 * fr; } else if (k == 19.0) { top += 0.5 * fr; } else if (k == 13.0) { top += 1.1 * fr + 0.5 * side; }
+  else if (k == 15.0) { top += 0.7 - 3.0 * exp(-sq(q.x / 1.9)); }
+  else if (k == 17.0) { top += 1.8 * fr; } else if (k == 18.0) { top += 0.9 * fr + 1.3 * side; }
+  return (q.y - top) * 0.94;
+}
+fn bootRaw(f: u32, q: vec3f) -> f32 {
+  let c = clamp(q, LEG0 + LVOX, LEG0 + LEXT - LVOX); let out = length(q - c);
+  let t = textureSampleLevel(legT, lin, (c - LEG0) / LEXT, 0.0).y; let d = select(t, max(out, t - out), out > 0.0 && t > 0.0);
+  if (d > 2.5) { return d - 1.3; }
+  let D = look.shoeD[f]; var e = bootEase(look.shoeB[f].x, q, D.y);
+  // 下ろしていく間は、たるんだ革がしわになって溜まる
+  let gone = D.x - shoeP[f].b.y; if (gone > 0.01) { e += 0.55 * slouch(q) * ramp(0.0, 8.0, gone); }
+  return d - e;
+}
+// p = 足の座標, l = 下腿の座標
+fn bootField(f: u32, p: vec3f, l: vec3f) -> BootF {
+  let q = kneeStraight(pose[f].knee.x, l); var last = bootRaw(f, q);
+  if (l.y < BLB + 1.6 && last < 1.2) {
+    let s = shoeLocal(shoeP[f], p);
+    if (shoeIn(s)) { last = mix(textureSampleLevel(shoeT, lin, shoeUV(f, s), 0.0).y, last, ramp(BLB + 0.1, BLB + 1.5, l.y)); }
+  }
+  let cut = bootCut(f, q); var lace = 1e3;
+  if (look.shoeB[f].x == 14.0) { let S = shoeP[f]; lace = laceD(qrot(S.lq, p) + S.lp.xyz, last, S.lp.w + S.b.y - 0.6); }
+  return BootF(min(shoeSheet(last, cut, false), lace), last, cut, lace);
+}
+// 光線の区間を、境目の下側(below)か上側へ縮める
+fn bootClip(lo: vec3f, ld: vec3f, r: vec2f, below: bool) -> vec2f {
+  if (abs(ld.y) < 1e-5) { return select(vec2f(1.0, 0.0), r, (lo.y < BLB) == below); }
+  let x = (BLB - lo.y) / ld.y; return select(vec2f(max(r.x, x), r.y), vec2f(r.x, min(r.y, x)), (ld.y > 0.0) == below);
+}
+fn bootMarch(f: u32, o: vec3f, d: vec3f, t0: f32, tmax: f32, steps: i32) -> f32 {
+  let top = shoeP[f].b.y; if (shoeP[f].b.z <= 0.0 || top <= BLB) { return -1.0; }
+  let lo = legOf(f, o); let ld = qrot(qinv(pose[f].legQ), d);
+  let b = bootClip(lo, ld, legSpan(f, lo, ld, max(top + 1.8, KS + KL), 1.7), false); var t = max(t0, b.x); let te = min(tmax, b.y);
+  if (t >= te) { return -1.0; }
+  let k = select(0.9, 0.72, look.shoeB[f].x == 16.0 || top < look.shoeD[f].x - 0.01);
+  for (var i = 0; i < steps; i++) {
+    let h = bootField(f, o + d * t, lo + ld * t).d;
+    if (h < 0.003 + 0.02 * sq(max(2.0 * f32(i) / f32(steps) - 1.0, 0.0))) { return max(t + min(h, 0.0), 1e-4); }
+    t += max(h * k, 0.012); if (t > te) { return -1.0; }
+  }
+  return -1.0;
+}
+// 脚の表面の点が、筒に覆われているか
+fn bootOver(f: u32, p: vec3f) -> bool {
+  if (shoeP[f].b.z <= 0.0) { return false; }
+  let l = legOf(f, p); return l.y > 9.0 && kneeStraight(pose[f].knee.x, l).y < shoeP[f].b.y - 0.2;
+}

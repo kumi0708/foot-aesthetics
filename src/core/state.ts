@@ -10,7 +10,7 @@ export const TEXTILE_TYPE = ['none', 'stocking', 'tights'] as const;
 export const TEXTILE_BACK = ['none', 'seam', 'cuban'] as const;
 export const TEXTILE_TOE = ['sheer', 'reinforced'] as const;
 export const TEXTILE_PATTERN = ['plain', 'fishnet', 'dots', 'lace'] as const;
-export const SHOE_TYPE = ['none', 'stiletto', 'pumps', 'heelSandal', 'openToe', 'ballet', 'sneaker', 'bootie', 'wedge', 'clearHeel', 'flatSandal'] as const;
+export const SHOE_TYPE = ['none', 'stiletto', 'pumps', 'heelSandal', 'openToe', 'ballet', 'sneaker', 'bootie', 'wedge', 'clearHeel', 'flatSandal', 'midBoot', 'kneeBoot', 'ridingBoot', 'laceBoot', 'westernBoot', 'slouchBoot', 'overKnee', 'thighBoot', 'heelBoot'] as const;
 export const SHOE_MATERIAL = ['enamel', 'leather', 'suede', 'satin', 'resin', 'metallic', 'rubber'] as const;
 export const ANKLET_TYPE = ['none', 'slim', 'double', 'rope', 'diamond', 'pearl', 'bangle'] as const;
 export const METAL = ['gold', 'silver', 'rose', 'platinum', 'black'] as const;
@@ -29,6 +29,8 @@ export interface Textile {
 export interface Shoe {
   type: (typeof SHOE_TYPE)[number]; material: (typeof SHOE_MATERIAL)[number]; color: string;
   heel: number; heelWidth: number; width: number; size: number; toe: number; strap: number;
+  /** 長いブーツの丈の調整(cm)と、筒のゆとり */
+  shaft: number; ease: number;
 }
 export interface Anklet {
   type: (typeof ANKLET_TYPE)[number]; metal: (typeof METAL)[number]; charm: (typeof CHARM)[number];
@@ -59,7 +61,7 @@ export interface State {
 
 const nail = (): Nail => ({ finish: 'gel', color: '#b3202e', color2: '#f3d9c8', art: 'none', opacity: 0.95, film: 1, rough: 0.1 });
 const textile = (): Textile => ({ type: 'none', pattern: 'plain', back: 'none', toe: 'sheer', color: '#0d0c0e', denier: 20, transmission: 0.6, fiber: 0.5, density: 0.6, gloss: 0.42, stretch: 0.6, friction: 0.4 });
-const shoe = (): Shoe => ({ type: 'none', material: 'enamel', color: '#0c0b0d', heel: 9, heelWidth: 1, width: 1, size: 1, toe: 0.6, strap: 0.5 });
+const shoe = (): Shoe => ({ type: 'none', material: 'enamel', color: '#0c0b0d', heel: 9, heelWidth: 1, width: 1, size: 1, toe: 0.6, strap: 0.5, shaft: 0, ease: 0.3 });
 const anklet = (): Anklet => ({ type: 'none', metal: 'gold', charm: 'none', height: 10.6, thickness: 1.2, slack: 10, count: 1 });
 const ring = (): ToeRing => ({ on: false, toe: 1, metal: 'gold', color: '#dfe9ff', gem: false, thickness: 1.4, position: 0.45 });
 

@@ -5,7 +5,7 @@
 fn underShoe(f: u32, p: vec3f) -> bool {
   let S = shoeP[f]; if (S.a.y < 0.5 || S.a.x < 0.999 || look.shoeA[f].w == 4.0 || look.shoeB[f].x == 9.0) { return false; }
   let q = shoeLocal(S, p); if (!shoeIn(q)) { return false; }
-  let v = textureSampleLevel(shoeT, lin, shoeUV(f, q), 0.0); return v.z < -0.6 && v.y < 0.6;
+  let v = textureSampleLevel(shoeT, lin, shoeUV(f, q), 0.0); return max(v.z, volCut) < -0.6 && v.y < 0.6;
 }
 @compute @workgroup_size(4, 4, 4)
 fn coarse(@builtin(global_invocation_id) g: vec3u) {

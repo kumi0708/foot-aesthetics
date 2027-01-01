@@ -223,7 +223,7 @@ export class App {
       n.className = bad ? 'note warn' : 'note';
       n.textContent = bad ? `装着できません。${bad}` : s.type === 'none' ? '' : s.heel < lo || s.heel > hi ? `この靴のヒールは ${lo}〜${hi}cm に制限されます` : '';
     });
-    if (id === 'anklet') this.syncs.push(() => { n.textContent = ankletNote(st.state.anklet[this.sides[0] as 0 | 1]) ?? ''; });
+    if (id === 'anklet') this.syncs.push(() => { n.textContent = ankletNote(st.state.anklet[this.sides[0] as 0 | 1], st.state.shoe[this.sides[0] as 0 | 1]) ?? ''; });
     if (id === 'ring') this.syncs.push(() => { const m = ringMisfit(st.state.toeRing[this.sides[0] as 0 | 1]); n.className = 'note warn'; n.textContent = m ? `装着に適しません。${m}` : ''; });
     return n;
   }
