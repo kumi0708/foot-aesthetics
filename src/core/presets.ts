@@ -22,19 +22,19 @@ const nails = (x: object) => Array.from({ length: 10 }, () => ({ ...x }));
 export const LOOKS: LookPreset[] = [
   { id: 'natural', name: 'Natural Beauty', ja: '自然光と素肌', view: [-72, 27, 146, 0.5, 29, 9, 24, 0.6], patch: {
     nails: nails({ finish: 'clear', color: '#f1c9bd', opacity: 0.4 }), 
-    photo: { floor: 'marble', floorColor: '#efe9e2', bg: '#cfc3b6', bg2: '#8d7f72', fstop: 8, envPower: 0.26, lights: [{ az: -58, el: 40, power: 17, kelvin: 5300, w: 70, h: 60 }, { power: 3 }, { power: 20 }, { power: 5 }] } } },
-  { id: 'silk', name: 'Silk Elegance', ja: '薄絹と逆光', view: [82, 26, 142, 0.5, 29, 8, 24, 0.6], patch: {
-    textile: both({ type: 'stocking', color: '#120f10', denier: 20, gloss: 0.7 }), nails: nails({ finish: 'gel', color: '#7d1022' }),
-    photo: { floor: 'cloth', floorColor: '#6d5a62', bg: '#7a6d70', bg2: '#2a2427', fstop: 5.6, envPower: 0.16, lights: [{ az: -74, el: 28, power: 17, kelvin: 5000 }, { az: 80, el: 22, power: 5 }, { az: 152, el: 34, power: 34, kelvin: 5900 }, { power: 6 }] } } },
+    photo: { floor: 'marble', floorColor: '#efe9e2', bg: '#cfc3b6', bg2: '#8d7f72', fstop: 8, envPower: 0.26, lights: [{ az: 24, el: 38, power: 16, kelvin: 5300, w: 80, h: 90 }, { power: 5.5 }, { power: 20 }, { power: 6 }] } } },
+  { id: 'silk', name: 'Silk Elegance', ja: '薄絹と逆光', view: [-98, 25, 124, 1.5, 29, 9, 24, 0.6], patch: {
+    textile: both({ type: 'stocking', color: '#120f10', denier: 20, gloss: 0.7, back: 'seam' }), nails: nails({ finish: 'gel', color: '#7d1022' }),
+    photo: { floor: 'cloth', floorColor: '#5a4a52', bg: '#7a6d70', bg2: '#2a2427', fstop: 5.6, envPower: 0.16, lights: [{ az: -26, el: 30, power: 30, kelvin: 5000 }, { az: 96, el: 20, power: 9 }, { az: 168, el: 34, power: 31, kelvin: 5900 }, { power: 7 }] } } },
   { id: 'motion', name: 'Motion Beauty', ja: 'バレエのように', view: [-107.5, 24, 118.4, 2, 29, 11, 24.5, 0.66], patch: {
     motion: { mode: 'pointe', amount: 0.85, speed: 1 }, nails: nails({ finish: 'gloss', color: '#d9a3a0' }), anklet: both({ type: 'slim', metal: 'rose', charm: 'none', thickness: 1.2, slack: 12 }),
-    photo: { floor: 'wood', floorColor: '#b98c62', floorGloss: 0.4, bg: '#d9c7b2', bg2: '#8a7360', fstop: 9, kelvin: 6200, envPower: 0.28, lights: [{ az: -50, el: 32, power: 26, kelvin: 4700 }, { power: 3 }, { az: 150, el: 30, power: 26, kelvin: 5400 }, { power: 6 }] } } },
+    photo: { floor: 'wood', floorColor: '#b98c62', floorGloss: 0.4, bg: '#d9c7b2', bg2: '#8a7360', fstop: 9, kelvin: 6200, envPower: 0.28, lights: [{ az: 20, el: 32, power: 23, kelvin: 4700 }, { power: 3 }, { az: -165, el: 30, power: 26, kelvin: 5400 }, { power: 6 }] } } },
   { id: 'sculpture', name: 'Sculptural Beauty', ja: '彫刻の陰影', view: [-142, 21, 78, 0.5, 32, 8, 24.5, 0.6], patch: {
     motion: { mode: 'tiptoe', amount: 0.75 }, nails: nails({ finish: 'none', color: '#e9c9bd' }), 
     photo: { floor: 'glass', floorColor: '#8a8a90', floorGloss: 0.85, bg: '#3c3a3b', bg2: '#0d0c0d', fstop: 11, saturation: 0.95, contrast: 2.1, envPower: 0.05, lights: [{ az: -96, el: 46, power: 34, kelvin: 5600, w: 36, h: 50 }, { power: 0 }, { az: 132, el: 50, power: 34, kelvin: 6400, w: 30, h: 48 }, { power: 4 }] } } },
   { id: 'luxury', name: 'Luxury Fashion', ja: '夜会の装い', view: [-90, 25, 138, 1, 31.5, 9, 24.5, 0.58], patch: {
     shoe: both({ type: 'stiletto', material: 'enamel', color: '#9d0b18', heel: 9.5 }), nails: nails({ finish: 'gel', color: '#8a0d1c' }), anklet: both({ type: 'diamond', metal: 'platinum', charm: 'none', thickness: 2.2, slack: 12, height: 11.5 }),
-    photo: { floor: 'marble', floorColor: '#3b3638', floorGloss: 0.75, bg: '#4a4144', bg2: '#141113', fstop: 7, envPower: 0.12, lights: [{ az: -62, el: 38, power: 26, kelvin: 5200 }, { az: 74, el: 20, power: 6 }, { az: 156, el: 36, power: 34, kelvin: 5800 }, { power: 11 }] } } },
+    photo: { floor: 'marble', floorColor: '#3b3638', floorGloss: 0.75, bg: '#4a4144', bg2: '#141113', fstop: 7, envPower: 0.12, lights: [{ az: 18, el: 36, power: 21, kelvin: 5200 }, { az: -100, el: 20, power: 5 }, { az: -168, el: 36, power: 40, kelvin: 5800 }, { power: 12 }] } } },
 ];
 /** 体形・肌・爪の形・物理は現在のまま、それ以外を世界観に合わせて作り直す */
 export function applyLook(s: State, id: string): State {

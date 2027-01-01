@@ -1,9 +1,12 @@
 // 直接光: 矩形面光源の拡散・鏡面と、薄い部位の皮下透過。
 // 間接光と一つのシェーダーにまとめると、同時に走れる画素が減って遅くなるため分けている
+// 3つの値は時間方向に別々の無理数で進める。同じ幅で進めると、灯の選択と灯の上の位置が画素ごとに固定の組になり、半影に消えない縞が残る
+fn ign(p: vec2f) -> f32 { return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715)))); }
 fn spread(px: vec2f, n: f32) -> vec3f {
-  let k = floor(n - 64.0 * floor(n / 64.0)); let ign = fract(52.9829189 * fract(dot(px + 5.588238 * k, vec2f(0.06711056, 0.00583715))));
-  let ig2 = fract(52.9829189 * fract(dot(px.yx + 5.588238 * k + 17.0, vec2f(0.06711056, 0.00583715)))); let ig3 = fract(52.9829189 * fract(dot(px + 3.17 * k + 41.0, vec2f(0.00583715, 0.06711056))));
-  return vec3f(ign, ig2, ig3);
+  let k = n - 1024.0 * floor(n / 1024.0);
+  // 何百枚も重ねる静止画では、画素どうしの並びは要らない。起点をばらして模様を作らない
+  let o = select(hash3(vec3i(vec2i(px), 7)), vec3f(ign(px), ign(px.yx + 17.0), ign(px + 41.0)), FAST);
+  return fract(o + floor(k) * vec3f(0.8191725, 0.6710436, 0.5497005));
 }
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) g0: vec3u) {
@@ -51,7 +54,7 @@ fn main(@builtin(global_invocation_id) g0: vec3u) {
   for (var i = 0u; i < NL; i++) {
     if (FAST && i != pick) { continue; }
     var r = rect(i); if (r.area < 1.0) { continue; } r.col *= inv;
-    let u = select(rnd2(), fract(even.yz + f32(i) * 0.37), FAST) * 2.0 - 1.0;
+    let u = fract(even.yz + f32(i) * 0.37) * 2.0 - 1.0;
     let lp = r.c + r.u * u.x + r.v * u.y;
     let lv = lp - p; let d2 = dot(lv, lv); let ld = sqrt(d2); let l = lv / ld;
     let cl = -dot(l, r.n); if (cl <= 0.0) { continue; }
@@ -69,12 +72,13 @@ fn main(@builtin(global_invocation_id) g0: vec3u) {
             let a2 = al * 0.32; s = s * 0.72 + 0.28 * ggxD(a2, nh) * ggxV(a2, nv, nl) * fres(f0, lh);
           }
           if (cover > 0.0) {
+            s *= 1.0 - 0.88 * cover;   // 糸の束は、滑らかな面のような縁の強い反射を持たない
             let th = dot(T, h); let k = 1.0 / max(al, 0.02);
             let ks = pow(sqrt(max(1.0 - th * th, 0.0)), k * 1.6) * (k * 0.12 + 0.25) * pow(nh, 3.0);
-            s += fib * ks * mix(vec3f(0.05), sqrt(gc.rgb) * 0.12, 0.6) * (0.4 + 0.6 * pow(1.0 - lh, 2.0) * 2.0);
+            s += fib * ks * (vec3f(0.034) + sqrt(gc.rgb) * 0.05) * (0.5 + 0.7 * pow(1.0 - lh, 2.0)) * ramp(0.04, 0.42, nv);   // 輪郭では層が厚く見え、つやより濃さが勝つ
           }
           // 遠い床の光沢は、照明の形や光の粒として見えないように消す
-          S += min(E * nl * s, vec3f(24.0)) * select(1.0, ramp(52.0, 26.0, length(p.xz - vec2f(0.0, 10.0))), id == 1u);
+          S += min(E * nl * s, vec3f(mix(select(24.0, 9.0, isSkin), 5.0, sat(cover * 3.0)))) * select(1.0, ramp(52.0, 26.0, length(p.xz - vec2f(0.0, 10.0))), id == 1u);
         }
       }
     }

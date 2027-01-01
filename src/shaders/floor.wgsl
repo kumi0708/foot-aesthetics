@@ -6,13 +6,14 @@ fn floorSurface(p: vec2f, px: f32) -> FloorSurf {
   var o = FloorSurf(tint, 0.5, vec3f(0.0, 1.0, 0.0), 0.0, 0.0);
   let q = vec3f(p.x, 0.0, p.y);
   if (kind == 0u) {
-    // 大理石: ゆがませた細い脈と、雲状の濃淡
-    let w = vec3f(fbm(q * 0.045 + 3.0, 5), 0.0, fbm(q * 0.045 + 19.0, 5));
-    let a = abs(fbm(q * 0.035 + w * 2.2, 5));
-    let b = abs(fbm(q * 0.11 + w * 3.0 + 31.0, 4));
-    let v = pow(sat(1.0 - a * 9.0), 3.0) * 0.55 + pow(sat(1.0 - b * 12.0), 4.0) * 0.22;
-    let cloud = fbm(q * 0.06 + w, 4);
-    o.albedo = tint * (0.93 + 0.13 * cloud) * mix(vec3f(1.0), vec3f(0.42, 0.41, 0.42), v);
+    // 大理石: 斜めに流れる脈。芯は細く途切れ、まわりに淡いにじみを伴う
+    let r = vec3f(q.x * 0.83 + q.z * 0.56, 0.0, (q.z * 0.83 - q.x * 0.56) * 0.42);
+    let w = vec3f(fbm(r * 0.05 + 3.0, 5), 0.0, fbm(r * 0.05 + 19.0, 4));
+    let a = abs(fbm(r * 0.030 + w * 1.5, 5)); let b = abs(fbm(r * 0.085 + w * 1.9 + 31.0, 4));
+    let brk = ramp(-0.35, 0.35, fbm(q * 0.05 + 47.0, 3)); let cloud = fbm(r * 0.07 + w * 1.6, 4);
+    let core = pow(sat(1.0 - a * (13.0 + 16.0 * (1.0 - brk))), 2.0) * mix(0.18, 0.55, brk) + pow(sat(1.0 - b * 20.0), 3.0) * 0.20 * brk;
+    let halo = exp(-a * 9.0) * 0.20 + exp(-b * 11.0) * 0.06;
+    o.albedo = tint * (0.96 + 0.15 * cloud) * mix(vec3f(1.0), vec3f(0.50, 0.49, 0.50), core) * (1.0 - halo * vec3f(0.95, 0.9, 0.82));
     o.rough = 0.36; o.coat = 1.0;
   } else if (kind == 1u) {
     // 木材: 幅12cmの板。年輪の断面と導管

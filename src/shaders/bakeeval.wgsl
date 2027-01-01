@@ -12,7 +12,7 @@
 @bind var<storage, read_write> args: array<atomic<u32>, 4>;
 
 fn evalFoot(f: u32, p: vec3f) -> vec2f {
-  let d = footSDF(f, p);
+  span = SPAN; let d = footSDF(f, p);
   var h = d.hull;
   // 布の浮きを距離場へ反映する。布が無い足では皮膚と同じ場を持たせ、更新ブロックを減らす
   if (look.texC[f].w < 0.5) { h = d.skin; }

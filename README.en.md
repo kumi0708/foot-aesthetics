@@ -69,7 +69,7 @@ From left: slender, standard, toned and full. Pick one of six body types, then a
 |---|---|
 | Overall | Fullness. As it rises, tendons, ankle bones and the hollow of the arch soften |
 | Calf | Thickness, fullness at the back, inner and outer bulge, height of the bulge, thickness below the knee |
-| Knee and thigh | Thigh thickness, fullness at the front, back, inside and outside, knee thickness, kneecap definition |
+| Knee and thigh | Thigh thickness, fullness at the front, back, inside and outside, knee thickness, kneecap definition, bone and muscle relief (shin ridge, calf and thigh muscles, tendons behind the knee) |
 | Ankle | Thickness, Achilles definition, ankle bone prominence |
 | Foot | Length, width, instep, arch, ball, outer edge, heel padding and roundness |
 | Toes | Thickness, pad fullness, length, second toe length, spread |
@@ -163,7 +163,12 @@ Three layers: nail plate, pigmented film and top coat. Pearl uses thin-film inte
 
 ### Tights and stockings
 
-Sheerness is computed from denier, knit density, fiber thickness and how far the cloth is stretched. At grazing angles the yarns overlap and look darker.
+The fabric is treated as a thin layer of light-absorbing yarn. Denier, knit density, fiber thickness and stretch give the amount of yarn, and that sets how sheer it looks.
+
+- **Darker outlines**: at grazing angles the view crosses more of the layer, so skin shows through at the center and the outline deepens.
+- **Stretch**: the calf, kneecap and thigh stretch the fabric and look lighter; the slim ankle and the back of the knee look darker.
+- **Toes**: the fabric spans from toe to toe instead of wrapping each one. The reinforced part starts along the base of the toes.
+- **Finishing**: a back seam and heel patch can be chosen. Stockings also get a folded welt at the top.
 
 | ![Stockings, 10 den](docs/images/tech/textile-d10.jpg) | ![Tights, 30 den](docs/images/tech/textile-d30.jpg) | ![Tights, 80 den](docs/images/tech/textile-d80.jpg) |
 |:---:|:---:|:---:|
@@ -265,7 +270,7 @@ The toolbar offers before/after comparison, presets (with JSON import and export
 
 ## Source layout
 
-- `src/shaders/` — WGSL (49 files, about 4,100 lines)
+- `src/shaders/` — WGSL (49 files, about 4,200 lines)
 - `src/gpu/` — render and physics passes
 - `src/anatomy/` — skeleton and cross-section coefficients
 - `src/core/`, `src/ui/` — settings, presets, interface
@@ -277,12 +282,12 @@ MacBook Air (Apple M2, 10-core GPU), macOS 27.0.1, headless Chrome 159, 1920×10
 
 | Condition | Internal resolution | GPU time | Wall time per frame |
 |---|---|---|---|
-| Bare feet, moving | 768×432 | 10.7 ms | 11.9 ms |
-| Jewelry, moving | 768×432 | 11.5 ms | 12.8 ms |
-| Tights, moving | 768×432 | 12.0 ms | 13.7 ms |
-| Stilettos, moving | 768×432 | 11.4 ms | 12.3 ms |
-| Shoes, stockings and anklets, moving | 768×432 | 12.8 ms | 14.3 ms |
-| Bare feet, physics at rest | 1920×1080 | 36.1 ms | 38.1 ms |
+| Bare feet, moving | 768×432 | 10.7 ms | 12.8 ms |
+| Jewelry, moving | 768×432 | 11.6 ms | 13.8 ms |
+| Tights, moving | 768×432 | 12.4 ms | 14.9 ms |
+| Stilettos, moving | 768×432 | 11.8 ms | 13.5 ms |
+| Shoes, stockings and anklets, moving | 768×432 | 13.7 ms | 14.6 ms |
+| Bare feet, physics at rest | 1920×1080 | 37.0 ms | 39.1 ms |
 
 These were measured in the full view, from toes to thighs. Earlier versions of this table used a closer view of the feet, so the numbers cannot be compared directly. GPU time rises as the camera moves closer to the feet or shoes.
 

@@ -68,6 +68,7 @@ fn furrow(p: vec3f) -> vec4f {
   return vec4f(ge * (6.0 * x * (1.0 - x) / w), x * x * (3.0 - 2.0 * x));
 }
 
+var<private> veil: f32 = 0.0;   // 布に覆われた度合い
 struct SkinSurf { albedo: vec3f, rough: f32, grad: vec3f, sss: f32, spec: f32 }
 
 fn skinAlbedo(mel: f32, hem: f32, yellow: f32) -> vec3f {
@@ -101,16 +102,21 @@ fn skinSurface(f: u32, P: FootPose, s: SkinInfo, nf: vec3f, px: f32, press: f32)
   red += 0.24 * sole * ramp(13.0, 16.0, s.b.z);
   red += 0.18 * (exp(-dot(s.l - vec3f(3.0, 7.9, 6.0), s.l - vec3f(3.0, 7.9, 6.0)) / 1.6) + exp(-dot(s.l - vec3f(-3.0, 6.95, 4.75), s.l - vec3f(-3.0, 6.95, 4.75)) / 1.6));
   // ひざ頭はわずかに赤みを帯び、裏側と内ももは白い
-  red += 0.20 * exp(-dot((s.l - vec3f(0.0, 47.6, 9.2)) / vec3f(2.6, 3.0, 2.6), (s.l - vec3f(0.0, 47.6, 9.2)) / vec3f(2.6, 3.0, 2.6))) - 0.10 * ramp(50.0, 62.0, s.l.y);
-  red = red * C.w * (0.82 + 0.35 * n2);
-  var hem = B.x * (0.62 + 0.16 * n1 + 0.13 * n2 + 0.07 * n3) + red * 0.5 * B.x;
-  var mel = A.w * (1.0 + 0.10 * n1 + 0.09 * n3 + 0.05 * n4) * mix(1.0, 0.55, sole);
+  red += 0.13 * exp(-dot((s.l - vec3f(0.0, 47.6, 9.2)) / vec3f(2.6, 3.0, 2.6), (s.l - vec3f(0.0, 47.6, 9.2)) / vec3f(2.6, 3.0, 2.6))) - 0.10 * ramp(50.0, 62.0, s.l.y);
+  // 脚: すねの骨の上は血の色が薄く、ふくらはぎと太ももの外側には細かな血の濃淡が網目状に透ける
+  let shin = s.legW * ramp(13.0, 18.0, s.l.y) * ramp(44.0, 39.0, s.l.y) * ramp(0.0, 2.6, s.l.z - 5.0);
+  red += 0.07 * s.legW * exp(-sq((s.l.y - 42.3) / 2.2)) * ramp(6.0, 8.5, s.l.z) - 0.14 * shin;
+  red = red * C.w * (0.82 + 0.35 * n2) * (1.0 - 0.75 * veil);
+  let bare = 1.0 - veil;
+  let vein0 = vnoised(p * 0.95 + vec3f(n2, n1, -n2) * 0.5 + 61.0); let mott = exp(-sq(vein0.w * 4.2)) - 0.35;
+  var hem = B.x * (0.62 + (0.10 * n1 + 0.075 * n2 + 0.085 * n3 + 0.08 * n4 + 0.06 * mott * s.legW) * bare) + red * 0.62 * B.x;
+  var mel = A.w * (1.0 + (0.06 * n1 + 0.045 * n2 + 0.09 * n3 + 0.09 * n4 + 0.06 * shin) * bare) * mix(1.0, 0.55, sole);
   // 荷重部は毛細血管が圧迫されて白み、その周囲は赤みが増す
   hem *= mix(1.0, 0.45, press); hem += 0.1 * B.x * press * (1.0 - press) * 4.0;
-  let yellow = 0.30 * sole + 0.18 * heel + 0.05;
+  let yellow = 0.30 * sole + 0.18 * heel + 0.06 + 0.07 * n1 + 0.05 * shin;
 
   // --- 静脈: 甲とくるぶし周り ---
-  let vm = C.z * max(dors * ramp(8.0, 11.5, s.b.z) * (1.0 - s.toeW) , 0.45 * s.legW * ramp(17.0, 9.0, s.l.y)) * (1.0 - sole);
+  let vm = C.z * (1.0 - 0.8 * veil) * max(dors * ramp(8.0, 11.5, s.b.z) * (1.0 - s.toeW) , s.legW * max(0.55 * ramp(19.0, 9.0, s.l.y), 0.5 * ramp(1.2, -0.6, s.l.z - 3.6) * exp(-sq((s.l.y - 43.0) / 7.0)) + 0.22 * ramp(0.5, 3.0, s.l.x))) * (1.0 - sole);
   if (vm > 0.01) {
     let wq = p * vec3f(0.62, 0.35, 0.30);
     let wv = vnoised(p * 0.5 + 21.0); let wv2 = vnoised(p * 0.5 + 57.0);
@@ -121,12 +127,15 @@ fn skinSurface(f: u32, P: FootPose, s: SkinInfo, nf: vec3f, px: f32, press: f32)
     hem += -0.10 * vm * line * B.x;
     // 青みは皮下の静脈血と散乱による。赤成分だけを弱く落とす
     red -= 0.0;
-    grad += -nq.xyz * vec3f(0.62, 0.35, 0.30) * 2.0 * a * 7.0 * line * 0.012 * vm;
+    grad += -nq.xyz * vec3f(0.62, 0.35, 0.30) * 2.0 * a * 7.0 * line * 0.019 * vm;
   }
 
   // --- 中間の凹凸(皮下組織の不均一) ---
   let u1 = vnoised(p * 2.3 + 11.0); let u2 = vnoised(p * 7.0 + 31.0);
-  grad += u1.xyz * 2.3 * 0.0032 + u2.xyz * 7.0 * 0.0007;
+  grad += u1.xyz * 2.3 * 0.0062 + u2.xyz * 7.0 * 0.0016;
+  // 脚の毛穴。数ミリおきの小さな点で、少し濃く、わずかに盛り上がる。離れると平均の粗さに溶け込む
+  let fo = ramp(0.085, 0.03, px) * s.legW * C.x * ramp(12.0, 17.0, s.l.y) * (1.0 - 0.6 * ramp(48.0, 60.0, s.l.y));
+  if (fo > 0.01) { let w = worley(p * vec3f(3.6, 3.0, 3.6) + 17.0); let dot0 = exp(-sq(w.x / 0.13)) * step(0.35, w.z); mel += 0.075 * fo * dot0; hem += 0.10 * fo * exp(-sq(w.x / 0.24)) * step(0.35, w.z); }
 
   // --- 皮溝と毛穴 ---
   let fine = mix(1.0, 0.55, s.toeW) * (1.0 - sole);
@@ -168,20 +177,21 @@ fn skinSurface(f: u32, P: FootPose, s: SkinInfo, nf: vec3f, px: f32, press: f32)
     grad += vec3f(0.55, 0.0, 1.0) * gz;
   }
   // 小さな色素斑
-  let mo = worley(p * 0.9 + 13.0);
-  mel += A.w * 0.35 * ramp(0.075, 0.03, mo.x) * step(0.72, mo.z) * (1.0 - sole);
+  let mo = worley(p * 0.55 + 13.0); let fr2 = worley(p * 1.9 + 29.0);
+  mel += A.w * (0.9 * ramp(0.05, 0.022, mo.x) * step(0.66, mo.z) + 0.28 * ramp(0.10, 0.04, fr2.x) * step(0.70, fr2.z)) * (1.0 - sole);
 
   var alb = skinAlbedo(mel, hem, yellow);
   if (vm > 0.01) {
     let wq = p * vec3f(0.62, 0.35, 0.30);
     let nq = vnoised(wq + vec3f(vnoised(p * 0.5 + 21.0).w, 0.0, vnoised(p * 0.5 + 57.0).w) * 0.42 + 4.7);
     let a = nq.w * 5.0; let line = exp(-a * a) * ramp(-0.55, 0.25, n1);
-    alb *= mix(vec3f(1.0), vec3f(0.86, 0.965, 1.01), line * vm);
+    alb *= mix(vec3f(1.0), vec3f(0.66, 0.90, 1.0), line * vm);
   }
   alb *= 1.0 - 0.16 * sat(cav);
   var o: SkinSurf;
   o.albedo = alb;
-  o.rough = clamp(B.z + 0.05 * n3 + 0.07 * sole + 0.05 * heel - 0.07 * B.w * (0.6 + 0.4 * n2) + 0.05 * sat(cav), 0.2, 0.9);
+  // 遠目で見えなくなった皮溝は、つやの広がりとして残す
+  o.rough = clamp(B.z + 0.07 * n2 + 0.07 * n3 + 0.05 * n4 + 0.05 * C.x * (1.0 - f1) + 0.07 * sole + 0.05 * heel - 0.07 * B.w * (0.6 + 0.4 * n2) + 0.05 * sat(cav), 0.2, 0.9);
   o.spec = mix(0.75, 1.15, B.w) * (1.0 - 0.45 * sat(cav));
   o.grad = grad;
   o.sss = B.y * mix(1.0, 0.72, max(sole, heel));

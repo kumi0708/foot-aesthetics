@@ -73,7 +73,9 @@ fn lightsSoft(o: vec3f, d: vec3f, w: f32) -> vec3f {
 // 宝石が集める環境。輝きの要となる小さな点光源を光源の周囲に加える
 fn envSpark(o: vec3f, d: vec3f) -> vec3f {
   let g = fold(vec2f(atan2(d.x, d.z) * 3.0, d.y * 5.0), 3.0);
-  return envL(d) * (0.35 + 1.6 * step(0.55, fract(atan2(d.x, d.z) * 1.9 + d.y * 1.3))) + lightsSeen(o, d) + look.envTop.rgb * 9.0 * ramp(0.965, 0.985, cos(atan2(d.x, d.z) * 7.0) * cos(d.y * 11.0)) * step(0.0, d.y) + vec3f(g.x * 0.0);
+  // 宝石の撮影では、明るい板と暗い隙間で囲んで白い輝きと黒い筋を交互に出す。見回した向きだけで決まる板を並べる
+  let az = atan2(d.x, d.z); let bay = ramp(-0.15, 0.25, cos(az * 5.0 + 0.9 * sin(az * 2.0 + 1.0))); let card = bay * ramp(-0.12, 0.10, d.y) * (1.0 - 0.75 * ramp(0.86, 0.97, d.y));
+  return envL(d) * (0.35 + 1.6 * step(0.55, fract(atan2(d.x, d.z) * 1.9 + d.y * 1.3))) + lightsSeen(o, d) + look.envTop.rgb * 9.0 * ramp(0.965, 0.985, cos(atan2(d.x, d.z) * 7.0) * cos(d.y * 11.0)) * step(0.0, d.y) + vec3f(g.x * 0.0) + card * vec3f(1.02, 1.0, 0.97) * 1.5;
 }
 // 動作中の影・間接光用。表面のごく近くだけ細かい場を読み、離れたら粗い場だけで進む
 fn marchLite(f: u32, o: vec3f, d: vec3f, tmax: f32, near: f32, steps: i32) -> f32 {
@@ -205,7 +207,7 @@ fn shadeHit(h: Hit, o: vec3f, d: vec3f) -> vec3f {
   var alb = look.shoeA[h.f].rgb;
   if (h.id == 1u) {
     if (FAST) { alb = look.floorA.rgb * select(0.88, 0.06, look.floorA.w == 2.0); } else { alb = floorSurface(p.xz + vec2f(0.0, frame.jitter.w), 0.25).albedo; }
-  } else if (h.id != 4u) { alb = skinAlbedo(look.skinA[h.f].w, look.skinB[h.f].x * 0.8, 0.08); }
+  } else if (h.id != 4u) { alb = skinAlbedo(look.skinA[h.f].w, look.skinB[h.f].x * 0.8, 0.08); let tx = look.texA[h.f]; if (look.texC[h.f].w > 0.5) { let k = exp(-2.4 * pow(tx.w / 27.0, 1.12)); alb = alb * k + (tx.rgb + 0.012) * (1.0 - k); } }
   let c = frame.prevViewProj * vec4f(p, 1.0);
   let uv = (c.xy / c.w) * vec2f(0.5, -0.5) + 0.5;
   if (c.w > 0.0 && all(uv > vec2f(0.01)) && all(uv < vec2f(0.99))) {

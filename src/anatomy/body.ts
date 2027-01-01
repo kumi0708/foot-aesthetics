@@ -3,13 +3,13 @@ import type { AnatomyParams } from './shape.ts';
 /** 肉付きの項目。1 が標準で、calfPos だけは上下のずれ(cm) */
 export const FLESH = {
   volume: 1, calf: 1, calfBack: 1, calfIn: 1, calfOut: 1, calfPos: 0, knee: 1,
-  kneeSize: 1, kneecap: 1, thigh: 1, thighFront: 1, thighBack: 1, thighIn: 1, thighOut: 1, achilles: 1, malleolus: 1,
+  kneeSize: 1, kneecap: 1, muscle: 1, thigh: 1, thighFront: 1, thighBack: 1, thighIn: 1, thighOut: 1, achilles: 1, malleolus: 1,
   instep: 1, heelPad: 1, ball: 1, outer: 1, toeWidth: 1, toePad: 1,
 };
 export type Flesh = typeof FLESH;
 
 /** 足首より上だけに効く項目。骨格・靴・布・宝飾には影響しない */
-export const LEG_ONLY: readonly string[] = ['calf', 'calfBack', 'calfIn', 'calfOut', 'calfPos', 'knee', 'kneeSize', 'kneecap', 'thigh', 'thighFront', 'thighBack', 'thighIn', 'thighOut'] satisfies (keyof Flesh)[];
+export const LEG_ONLY: readonly string[] = ['calf', 'calfBack', 'calfIn', 'calfOut', 'calfPos', 'knee', 'kneeSize', 'kneecap', 'muscle', 'thigh', 'thighFront', 'thighBack', 'thighIn', 'thighOut'] satisfies (keyof Flesh)[];
 
 type Body = Partial<Flesh & Pick<AnatomyParams, 'ankle' | 'tendon' | 'arch' | 'width'>>;
 /** 体型のひな形。足の長さ・足指の形・左右差には触れない */
@@ -17,9 +17,9 @@ export const BODIES: { id: string; name: string; patch: Body }[] = [
   { id: 'standard', name: '標準', patch: {} },
   { id: 'slender', name: 'ほっそり', patch: { volume: 0.92, calf: 0.94, calfPos: 0.8, knee: 0.96, kneeSize: 0.97, thigh: 0.96, ankle: 0.95, achilles: 1.2, malleolus: 1.1, toeWidth: 0.97, width: 0.97, tendon: 1.45 } },
   { id: 'model', name: 'すらり', patch: { volume: 0.96, calf: 0.93, calfBack: 1.05, calfPos: 1.8, knee: 0.94, kneeSize: 0.95, kneecap: 0.9, thigh: 0.95, ankle: 0.92, achilles: 1.25, arch: 1.12, width: 0.96 } },
-  { id: 'toned', name: '引き締め', patch: { volume: 0.98, calf: 1.03, calfBack: 1.1, calfIn: 1.05, calfOut: 1.04, calfPos: 1.2, kneeSize: 0.97, kneecap: 1.25, thigh: 1.02, thighFront: 1.05, thighIn: 0.97, ankle: 0.94, achilles: 1.45, malleolus: 1.25, tendon: 1.7, arch: 1.12 } },
-  { id: 'soft', name: 'やわらか', patch: { volume: 1.07, calf: 1.03, calfIn: 1.02, knee: 1.03, kneecap: 0.75, thigh: 1.03, thighIn: 1.02, achilles: 0.8, malleolus: 0.75, ball: 1.02, toePad: 1.04, tendon: 0.85 } },
-  { id: 'full', name: 'ふっくら', patch: { volume: 1.15, calf: 1.05, calfPos: -0.5, knee: 1.06, kneecap: 0.5, thigh: 1.05, thighIn: 1.03, achilles: 0.6, malleolus: 0.5, instep: 1.03, heelPad: 1.03, toePad: 1.05, tendon: 0.5, arch: 0.92 } },
+  { id: 'toned', name: '引き締め', patch: { volume: 0.98, calf: 1.03, calfBack: 1.1, calfIn: 1.05, calfOut: 1.04, calfPos: 1.2, kneeSize: 0.97, kneecap: 1.25, muscle: 1.6, thigh: 1.02, thighFront: 1.05, thighIn: 0.97, ankle: 0.94, achilles: 1.45, malleolus: 1.25, tendon: 1.7, arch: 1.12 } },
+  { id: 'soft', name: 'やわらか', patch: { volume: 1.07, calf: 1.03, calfIn: 1.02, knee: 1.03, kneecap: 0.75, muscle: 0.7, thigh: 1.03, thighIn: 1.02, achilles: 0.8, malleolus: 0.75, ball: 1.02, toePad: 1.04, tendon: 0.85 } },
+  { id: 'full', name: 'ふっくら', patch: { volume: 1.15, calf: 1.05, calfPos: -0.5, knee: 1.06, kneecap: 0.5, muscle: 0.5, thigh: 1.05, thighIn: 1.03, achilles: 0.6, malleolus: 0.5, instep: 1.03, heelPad: 1.03, toePad: 1.05, tendon: 0.5, arch: 0.92 } },
 ];
 const BASE = { ...FLESH, ankle: 1, tendon: 1.3, arch: 1, width: 1 };
 export const bodyPatch = (id: string) => ({ ...BASE, ...BODIES.find((b) => b.id === id)?.patch });

@@ -67,7 +67,7 @@ export const FrameLayout = new StructLayout('Frame', {
   res: 'vec4f', jitter: 'vec4f', misc: 'vec4f', lens: 'vec4f',
   foot: ['vec4f', 2], footS: ['vec4f', 2], strip: 'vec4f', // strip.x = 照明の計算を始める行
 });
-export const ShapeLayout = new StructLayout('Shape', { tendon: 'vec4f', nail: ['vec4f', 5], nailH: ['vec4f', 5], toeRest: ['vec4f', 5], toeLen: ['vec4f', 2], legBox: ['vec4f', 2] });
+export const ShapeLayout = new StructLayout('Shape', { tendon: 'vec4f', nail: ['vec4f', 5], nailH: ['vec4f', 5], toeRest: ['vec4f', 5], toeLen: ['vec4f', 2], legBox: ['vec4f', 2], leg: 'vec4f' });
 export const POSE_FLOATS = 104;
 const SHOE_DIM = [112, 224, 288] as const;
 const SHOE_SLICES = 72;
@@ -282,6 +282,7 @@ export class Engine {
       const w = ShapeLayout.writer();
       w.set('tendon', [s.anatomy.tendon * relief(s.anatomy), malleolusShift(s.anatomy), s.anatomy.kneecap * relief(s.anatomy), 4.3 * (thighFlesh(s.anatomy, 48).front - 1)]);
       this.shape.toes.forEach((t, i) => { w.set('nail', [...t.nail, t.nailH[4]], i); w.set('nailH', t.nailH.slice(0, 4), i); w.set('toeRest', [t.rest[1], t.rest[2], t.rest[3], t.rest[0]], i); });
+      w.set('leg', [s.anatomy.muscle * relief(s.anatomy), 0, 0, 0]);
       this.shape.legBox.forEach((b, i) => w.set('legBox', b, i));
       w.set('toeLen', this.shape.toes.slice(0, 4).map((t) => t.tip), 0); w.set('toeLen', [this.shape.toes[4]!.tip, 0, 0, 0], 1);
       this.device.queue.writeBuffer(this.buf.shape!, 0, w.data);

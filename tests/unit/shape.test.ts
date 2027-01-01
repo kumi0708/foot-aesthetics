@@ -36,7 +36,7 @@ test('趾は5本で、母趾から小趾へ順に短くなり、第2趾から外
 test('同じ設定からは同じ形状ができる', () => { assert.deepEqual(buildFootShape(base).tables, buildFootShape({ ...base }).tables); });
 test('肉付きの各項目は、それぞれ形を変える', () => {
   const t0 = buildFootShape(base).tables;
-  for (const k of Object.keys(FLESH) as (keyof typeof FLESH)[]) { if (k === 'malleolus' || k === 'kneecap') continue;   // 断面表ではなく、シェーダーへ直接渡す
+  for (const k of Object.keys(FLESH) as (keyof typeof FLESH)[]) { if (k === 'malleolus' || k === 'kneecap' || k === 'muscle') continue;   // 断面表ではなく、シェーダーへ直接渡す
     const c = RULES.get(`anatomy.${k}`) as { max: number }; assert.ok(c, k); assert.notDeepEqual(buildFootShape({ ...base, [k]: c.max }).tables, t0, k); }
 });
 test('ふくらはぎと足首の太さは別々に効き、標準では立ち幅を変えない', () => {

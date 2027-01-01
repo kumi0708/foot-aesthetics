@@ -1,10 +1,11 @@
 // 脱いだ靴に寄ったときの、履き口の縁と革の境目
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { open, pair } from './helper.ts';
+import { open, pair, PLAIN } from './helper.ts';
 const N = 320; let g: Awaited<ReturnType<typeof open>>;
 before(async () => { g = await open(N); }); after(async () => { await g.close(); assert.deepEqual(g.logs, [], 'コンソールにエラーがない'); });
-const off = (view: number[], shoe: object) => g.pixels({ view, don: 0, donTime: 4.4, sim: 1, frames: 24, params: { stance: { gap: 12.4, yaw: 7 }, shoe: pair(shoe), photo: { fstop: 22, exposure: 3 } } });
+const photo = { ...PLAIN, fstop: 22, exposure: 3 };
+const off = (view: number[], shoe: object) => g.pixels({ view, don: 0, donTime: 4.4, sim: 1, frames: 24, params: { stance: { gap: 12.4, yaw: 7 }, shoe: pair(shoe), photo } });
 const luma = (c: number[]) => c[0]! * 0.3 + c[1]! * 0.59 + c[2]! * 0.11;
 /** 画面の横方向 x0〜x1(割合)にある画素のうち、条件に合うものの割合 */
 const share = (p: number[][], x0: number, x1: number, f: (c: number[]) => boolean) => { const a = p.filter((_, i) => i % N >= x0 * N && i % N < x1 * N); return a.filter(f).length / a.length; };

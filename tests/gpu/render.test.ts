@@ -1,6 +1,6 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { open, pair } from './helper.ts';
+import { open, pair, PLAIN } from './helper.ts';
 let g: Awaited<ReturnType<typeof open>>;
 before(async () => { g = await open(320); }); after(async () => { await g.close(); assert.deepEqual(g.logs, [], 'コンソールにエラーがない'); });
 const mean = (a: number[]) => a.reduce((x, y) => x + y) / a.length;
@@ -13,8 +13,8 @@ test('同じ条件の静止画は再現する', async () => { const o = { view: 
 test('材質を変えると前の材質が残らない', async () => {
   const v = [-6.5, 17, 40, -4.9, 1.1, 21.3, 12.5]; const n = (finish: string) => ({ view: v, frames: 64, params: { nails: Array(10).fill({ finish, color: '#c7455f' }) } });
   const top = (p: number[], q: number[]) => Math.max(...p.map((x, i) => (i % 64 > 11 && i % 64 < 26 && i >> 6 > 31 && i >> 6 < 45 ? Math.abs(x - q[i]!) : 0))); // 母趾の爪の範囲
-  // 光の標本の揺れは撮る順で変わるので、同じ材質を5枚撮った中で最も大きい差を雑音とみなす
-  await g.shot(n('matte')); const m: number[][] = []; for (let i = 0; i < 5; i++) m.push(await g.shot(n('matte')));
+  // 切り替え直後の1枚は、前の材質によらず縁の収束が少し遅い。別の材質(グロス)から切り替えた直後の画を基準にし、ラメだけが残す差を見る
+  const m: number[][] = []; for (let i = 0; i < 4; i++) { await g.shot(n('gloss')); m.push(await g.shot(n('matte'))); }
   const noise = Math.max(...m.flatMap((x, i) => m.slice(0, i).map((y) => top(x, y))));
   const gl = await g.shot(n('glitter')), after = await g.shot(n('matte')), d = m.map((x) => top(after, x)).sort((x, y) => x - y)[2]!;
   console.log(`  残り ${d.toFixed(1)} 雑音だけの差 ${noise.toFixed(1)} ラメとの差 ${top(m[0]!, gl).toFixed(1)} /255`); assert.ok(noise < 9); assert.ok(d < noise + 1, `残り ${d}`);
@@ -26,7 +26,7 @@ test('設定の変更が画に反映される', async () => {
 test('靴を履いて足を曲げても、肌に赤茶色の斑点が出ない', async () => {
   const nails = Array(10).fill({ color: '#e8e0d8' });
   for (const [type, mode, sim] of [['heelSandal', 'toeCurl', 1.5], ['heelSandal', 'toeCurl', 3], ['pumps', 'walk', 1.95], ['clearHeel', 'tiptoe', 1.5], ['flatSandal', 'stand', 1]] as const) {
-    const r = await g.red({ view: 'q34', sim, frames: 16, params: { nails, motion: { mode }, shoe: pair({ type }) } }); console.log(`  ${type} ${mode}: ${(r * 100).toFixed(2)}%`); assert.ok(r < 0.001, `${type} ${mode} ${r}`);
+    const r = await g.red({ view: 'q34', sim, frames: 16, params: { nails, photo: PLAIN, motion: { mode }, shoe: pair({ type }) } }); console.log(`  ${type} ${mode}: ${(r * 100).toFixed(2)}%`); assert.ok(r < 0.001, `${type} ${mode} ${r}`);
   }
 });
 test('趾を限界まで反らしても、甲の肌に趾の血色が帯状に写らない', async () => {

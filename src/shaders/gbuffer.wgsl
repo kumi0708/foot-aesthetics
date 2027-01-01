@@ -77,6 +77,8 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     var press = 0.0;
     if (si.toe >= 0 && si.q.z > 1.5) { press = softToe(bf, u32(si.toe), si.q).w * ramp(0.1, -0.4, si.q.y); }
     else if (si.b.y < 2.0) { press = softBody(bf, si.b).w * ramp(1.6, 0.3, si.b.y); }
+    // 布の下の肌は、細かな色むらや血管が糸の散乱に埋もれる
+    veil = select(0.0, sat(look.texA[bf].w / 45.0 + 0.35), HAS_TEX && look.texC[bf].w > 0.5);
     let sk = skinSurface(bf, P, si, qrot(qinv(P.bodyQ), n), px / frame.footS[bf].x, press);
     // 静止座標の勾配を現在の姿勢へ回す
     let c = cos(si.pitch); let s = sin(si.pitch);
@@ -137,19 +139,25 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
       // 経路に沿う向きと周方向の接線
       let axis = normalize(mix(qrot(P.bodyQ, vec3f(0.0, 0.0, 1.0)), qrot(P.legQ, kneeTurn(P.knee.x, vec3f(l.x, l.y, KZ), vec3f(0.0, -1.0, 0.0))), w));
       let tu = normalize(cross(n, axis)); let tv = cross(tu, n);
-      let ts = textileSurface(bf, sc, st, max(dot(n, -d), 0.0), px / s);
+      let fw = ramp(17.0, 21.5, l.y); let lf = legFit(l, P.knee.x);
+      let fit = vec4f(lf, l.y, w); let ts = textileSurface(bf, sc, mix(st, vec4f(0.0), fw * w), fit, toeCap(rp) * (1.0 - w), max(dot(n, -d), 0.0), px / s);
       // 余った布は圧縮方向に細かく波打つ
-      let wr = sat(st.w * 4.0 - 0.45); let wv = vnoised(vec3f(sc.y * 1.7, sc.x * 0.9, 3.0)).w;
+      let wr = sat(st.w * 4.0 - 0.45) * (1.0 - fw * w); let wv = vnoised(vec3f(sc.y * 1.7, sc.x * 0.9, 3.0)).w;
       let wv2 = vnoised(vec3f(sc.y * 1.1 + 5.0, sc.x * 1.6, 8.0)).w;
       let wrk = cos(sc.x * 8.0 + wv * 6.0) * wr * 0.22 * ramp(-0.25, 0.5, wv2);
-      n = normalize(n + tu * ts.dn.x + tv * (ts.dn.y + wrk) - tv * 0.0);
-      let c = ts.cover; let gap = max(best / s - tc, 0.0);
-      let through = (1.0 - c) * mix(1.0, 1.0 - c, 0.65) * exp(-gap * 0.9);
+      // ひざ裏と足首の前に寄る、弧を描く細いしわ。山と谷で布の重なりも変わる
+      let fa = vnoised(vec3f(sc.y * 1.3, l.y * 0.55, 21.0)).w; let fph = l.y * 5.6 + fa * 4.2 + cos(sc.y * 2.0) * 0.9;
+      let fk = lf.y * w * ramp(-0.55, 0.45, vnoised(vec3f(sc.y * 2.1, l.y * 1.1, 5.0)).w) * ramp(0.28, 0.10, px / s);
+      let fold = cos(fph); let crease = pow(0.5 + 0.5 * sin(fph), 3.0) * fk;
+      n = normalize(n + tu * ts.dn.x + tv * (ts.dn.y + wrk + fold * fk * 0.17 * ramp(0.1, 0.55, dot(n, -d))));
+      let c = sat(ts.cover + crease * 0.14 * (1.0 - ts.cover)); let gap = max(best / s - tc, 0.0);
+      let through = (1.0 - c) * ts.inward * exp(-gap * 0.9);
       let nw = dirFromFoot(bf, n);
-      alb = alb * through + ts.albedo * c * 0.9; metal *= 1.0 - c;
+      // 布を二度くぐった光は、糸で散らされて彩度が落ちる
+      alb = mix(alb, vec3f(lum(alb)), 0.62 * sat(c * 1.9)) * through + ts.albedo * c; metal *= 1.0 - c;
       N = normalize(mix(N, nw, 0.25 + 0.75 * c)); sss *= 1.0 - c; spec *= sq(1.0 - c); coat *= sq(1.0 - c);
       rough = mix(rough, ts.rough, c);
-      cover = c; aniso = ts.spec * c; coatR = select(coatR, 0.05, id == 2u);
+      cover = c; aniso = ts.spec * (0.30 + 0.70 * c); coatR = select(coatR, 0.05, id == 2u);
       tanW = dirFromFoot(bf, tu); best = tc * s;
     }
   }

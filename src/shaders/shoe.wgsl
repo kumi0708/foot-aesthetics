@@ -47,6 +47,7 @@ fn shoeSDF(f: u32, P: FootPose, p0: vec3f) -> ShoeD {
   // 中底の傾きのぶん、高さの差は実距離より大きく出る
   let tilt = 1.0 / length(vec2f(1.0, (insoleY(p.z + 0.2, H, plat) - insoleY(p.z - 0.2, H, plat)) / 0.4));
   let sandal = kind == 3u || kind == 9u || kind == 10u;
+  if (!sandal) { span = 1.7; }   // 木型は趾の谷を写さない
   var hull = footSDF(f, p).hull;
   // 張った革は腱や趾の谷へ落ち込まない。左右の点がともに内側なら、その間も内側とみなす
   // 範囲の端で急に切り替えると、そこで革に段が付く
@@ -110,7 +111,7 @@ fn shoeSDF(f: u32, P: FootPose, p0: vec3f) -> ShoeD {
     let block = kind == 2u || kind == 7u || kind == 9u;
     let rt = select(0.42, select(1.55, 1.75, kind == 9u), block) * S.w;
     // 細いヒールは下半分をほぼ同じ太さに保ち、上で踵の幅へ広がる。後ろの線は踵からまっすぐ下ろす
-    let r0 = mix(rt, 2.45, select(0.14 * h + 0.86 * pow(h, 4.6), 0.45 * h + 0.55 * h * h, block));
+    let r0 = mix(rt, 2.45, select(0.20 * h + 0.80 * pow(h, 3.6), 0.45 * h + 0.55 * h * h, block));
     let rx = r0; let rz = r0 * select(1.0, 0.92, block);
     let zb = zh - 2.5 + 0.40 * (1.0 - h);
     let cz = zb + rz;

@@ -1,4 +1,8 @@
 import { launch } from '../../scripts/browser.ts';
+/** 色や明るさで異常を見分ける検査のための光。標準の見た目を変えても判定が動かないよう固定する */
+export const PLAIN = { exposure: 2.3, contrast: 1.95, saturation: 1.24, bg: '#8f7d73', bg2: '#2e2624', floorColor: '#b9a698', envMid: '#a9a39c', envBot: '#b0876c', envPower: 0.12, lights: [
+  { az: -56, el: 34, dist: 110, w: 44, h: 60, power: 25, kelvin: 4750 }, { az: 70, el: 18, dist: 120, w: 30, h: 60, power: 3.2, kelvin: 6000 },
+  { az: 176, el: 38, dist: 110, w: 60, h: 34, power: 42, kelvin: 5600 }, { az: 98, el: 67, dist: 120, w: 74, h: 30, power: 6, kelvin: 5700 }] };
 export interface Diag { jointError: number; penetration: number; speed: number; loadKg: number; pressure: number[]; shoeError: number; shoeState: number; shoeViolation: number; calcaneusY: number }
 export interface Sim { max: { jointError: number; penetration: number; speed: number; shoeError: number; shoeViolation: number }; last: Diag[]; finite: boolean; bad: string[]; data: Record<string, number[]>; don: number[]; misfit: boolean[] }
 export async function open(size = 256) {

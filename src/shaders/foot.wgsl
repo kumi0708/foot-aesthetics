@@ -180,6 +180,7 @@ fn webCut(b: vec3f) -> f32 {
 }
 
 struct FootD { skin: f32, hull: f32 }
+var<private> span: f32 = 0.95;   // 隣り合う趾の間に渡す幅。編地は広く、靴の木型は狭い
 
 // 皮膚表面と、布・靴型の土台になる滑らかな外包
 fn footSDF(f: u32, p: vec3f) -> FootD {
@@ -206,8 +207,8 @@ fn footSDF(f: u32, p: vec3f) -> FootD {
   d = smin(d, dl, 3.4);
   // 内果は前上方・外果は後下方にずれる
   let mal = shape.tendon.y;   // くるぶしを横へ出す量
-  let mm = ellipsoid(l - vec3f(1.62 + mal, 7.9, 5.9), vec3f(1.12, 1.9, 1.35));
-  let lm = ellipsoid(l - vec3f(-1.72 - mal, 6.9, 4.7), vec3f(1.04, 2.1, 1.05));
+  let mm = ellipsoid(l - vec3f(1.52 + mal, 8.5, 5.9), vec3f(1.10, 3.0, 1.45));   // 上はすねの骨へ長く消える
+  let lm = ellipsoid(l - vec3f(-1.64 - mal, 7.6, 4.7), vec3f(1.00, 3.1, 1.10));
   d = smin(d, mm, 2.2);
   d = smin(d, lm, 2.0);
   // 踵骨隆起とアキレス腱の付着部をなだらかにつなぐ
@@ -230,7 +231,7 @@ fn footSDF(f: u32, p: vec3f) -> FootD {
     t += 1.1 * sq(sat((0.9 - q.z) / 2.2));
     t = toeRelief(i, tp, q, t);
     toe = min(toe, t);
-    toeH = smin(toeH, t, 0.95);
+    toeH = smin(toeH, t, span);
   }
   let hull = smin(d, toeH, 1.4);
   d = smin(d, toe, 0.85);
@@ -250,7 +251,7 @@ fn tendonRelief(f: u32, act: f32, b: vec3f) -> f32 {
     // 根元で束ね、遠位で扇状に開く
     let cx = mix(a.x, m.x, t * (0.72 + 0.28 * t));
     let w = mix(0.24, 0.2, t) * select(1.0, 1.35, i == 0u);
-    let amp = select(0.06, 0.105, i == 0u) * ramp(0.0, 0.25, t) * (1.0 - ramp(0.82, 1.0, t));
+    let amp = select(0.078, 0.125, i == 0u) * ramp(0.0, 0.25, t) * (1.0 - ramp(0.82, 1.0, t));
     h += amp * exp(-sq((b.x - cx) / w)) * select(1.0, 0.55, i == 4u);
   }
   return h * k * ramp(1.8, 3.0, b.y);
