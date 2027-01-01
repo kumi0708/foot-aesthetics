@@ -1,6 +1,5 @@
 import { Engine } from './gpu/engine.ts';
 import { defaultState } from './core/state.ts';
-import { bootTop } from './core/look.ts';
 import shoeFieldSrc from './shaders/shoefield.wgsl?raw';
 
 const VIEWS: Record<string, number[]> = {
@@ -113,14 +112,19 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     return [0, 1].map((f) => { const v = u[f * 2]!; return { depth: (v >>> 24) / 20, at: [((v >>> 17) & 127) / 10 - 5.6, ((v >>> 9) & 255) / 10 - 0.15, (v & 511) / 10 - 1.2], volume: u[f * 2 + 1]! * 0.008 }; });
   };
   /** 脱ぐ(dir=0)・履く(dir=1)動きを通しで進め、一定間隔で重なりを測る */
-  const doffing = async (o: { params?: object; dir?: number; every?: number; trace?: boolean }) => {
+  const doffing = async (o: { params?: object; dir?: number; every?: number; trace?: boolean; idle?: boolean }) => {
     const st = merge(defaultState(), o.params ?? {}); const ph = engine.physics, dir = o.dir ?? 0, every = o.every ?? 6;
     ph.don = [1, 1]; ph.donTarget = [1, 1]; ph.misfit = [false, false]; engine.apply(st); ph.reset(); ph.time = 0;
     for (let i = 0; i < 60; i += 4) ph.run(st, 4);
-    const N = bootTop(st.shoe[0]) ? 360 : 300;   // 長いブーツは、筒を下ろす分だけ長くかかる
-    if (dir) { ph.donTarget = [0, 0]; for (let i = 0; i < N; i += 4) ph.run(st, 4); await engine.device.queue.onSubmittedWorkDone(); }
+    // 片足ずつ動かし、体重が両足へ戻るまで進める。止まらない時のために上限を置く
+    if (dir) { ph.donTarget = [0, 0]; for (let i = 0; i < 900 && ph.busy(st); i += 4) ph.run(st, 4); await engine.device.queue.onSubmittedWorkDone(); }
     ph.donTarget = [dir, dir]; const out = [];
-    for (let i = 0; i < N; i += every) { ph.run(st, Math.min(4, every)); for (let k = 4; k < every; k += 4) ph.run(st, Math.min(4, every - k)); out.push({ t: (i + every) / 60, on: ph.don[0], foot: await overlap(), diag: (await ph.diagnose())[0], ...(o.trace ? { pose: Array.from((await readBuffer('pose')).slice(0, 32)), shoe: Array.from((await readBuffer('shoeP')).slice(0, 16)) } : {}) }); if (ph.don[0] === dir) break; }
+    for (let i = 0; i < 900; i += every) {
+      for (let k = 0; k < every; k += 4) ph.run(st, Math.min(4, every - k));
+      const ons = [...ph.don]; if (!o.idle && ons.every((x) => x === 0 || x === 1) && ph.busy(st)) continue;   // 体重だけを移している間は測らない
+      out.push({ t: (i + every) / 60, on: ons[0], ons, foot: await overlap(), diag: (await ph.diagnose())[0], ...(o.trace ? { pose: Array.from((await readBuffer('pose')).slice(0, 32)), shoe: Array.from((await readBuffer('shoeP')).slice(0, 56)) } : {}) });
+      if (ons[0] === dir && ons[1] === dir && !ph.busy(st)) break;
+    }
     return out;
   };
   /** 1コマずつ進めて描き、ひざの曲がり(度)を [左, 右] で記録する(自動テスト用) */
@@ -131,7 +135,21 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     for (let i = 0; i < o.frames; i++) { engine.frame(st, { steps: 1, moving: true }); const d = await readBuffer('pose'), n = d.length / 2; out.push([d[n - 4]!, d[n * 2 - 4]!].map((v) => (v * 180) / Math.PI)); }
     return out;
   };
-  (globalThis as any).__fa = { knees, overlap, doffing, simulate, perf, diag: () => engine.physics.diagnose(), ready: true, engine, capture };
+  /** 着脱を1コマずつ進め、両足の姿勢・荷重・体重の配分を記録する(自動テスト用) */
+  const donTrack = async (o: { params?: object; dir?: number; only?: 0 | 1; flip?: number; lead?: number; until?: number; hold?: boolean }) => {   // only = 片足だけ, flip = 途中で反対へ切り替えるコマ
+    const st = merge(defaultState(), o.params ?? {}), ph = engine.physics, dir = o.dir ?? 0, out = [];
+    ph.don = [dir ? 0 : 1, dir ? 0 : 1]; ph.donTarget = [...ph.don]; engine.apply(st); ph.reset(); ph.time = 0;
+    for (let i = 0; i < (o.lead ?? 120); i += 4) ph.run(st, 4);   // lead = 始めるまでのコマ
+    await engine.device.queue.onSubmittedWorkDone(); if (!o.hold) ph.donTarget = [dir, dir]; if (o.only !== undefined) ph.donTarget[1 - o.only] = 1 - dir;
+    for (let i = 0; i < (o.until ?? 1200); i++) {
+      if (i === o.flip) ph.donTarget = [1 - dir, 1 - dir];
+      engine.frame(st, { steps: 1, moving: true }); const d = await readBuffer('pose'), n = d.length / 2, g = await ph.diagnose();
+      out.push({ don: [...ph.don], feet: [0, 1].map((f) => ({ body: [...d.slice(f * n, f * n + 8)], leg: [...d.slice(f * n + 8, f * n + 16)], knee: d[f * n + n - 4]!, load: g[f]!.loadKg })) });
+      if (!o.hold && !ph.busy(st)) break;   // hold = 着脱せず、選んだ動作のまま記録する
+    }
+    return out;
+  };
+  (globalThis as any).__fa = { donTrack, knees, overlap, doffing, simulate, perf, diag: () => engine.physics.diagnose(), ready: true, engine, capture };
 } catch (e) {
   (globalThis as any).__faError = String(e);
   throw e;

@@ -19,17 +19,17 @@ for (const [type, mode, limit] of [['heelSandal', 'toeCurl', 0.3], ['flatSandal'
   console.log(`  ${type} ${mode}: 中底への沈み ${(r.max.shoeViolation * 10).toFixed(1)}mm`); assert.ok(r.finite, r.bad.join()); assert.ok(r.max.shoeViolation < limit, `沈み ${r.max.shoeViolation}`);
 });
 test('脱いだ靴は床に静かに残る', async () => {
-  const r = await g.sim({ params: { shoe: pair({ type: 'pumps' }) }, seconds: 5, don: 0, read: ['shoeP'] });
+  const r = await g.sim({ params: { shoe: pair({ type: 'pumps' }) }, seconds: 9, don: 0, read: ['shoeP'] });
   assert.ok(r.finite); assert.deepEqual(r.don, [0, 0]); for (const f of [0, 1]) { const y = r.data.shoeP![f * 28 + 5]!; console.log(`  高さ ${y.toFixed(2)}cm`); assert.ok(Math.abs(y) < 3, `高さ ${y}`); }
 });
 test('足を抜く途中も、靴は床の位置に留まり足が突き抜けない', async () => {
-  for (const seconds of [0.7, 1.4, 2.1]) {
+  for (const seconds of [1.5, 2.2, 3.0, 4.8]) {
     const r = await g.sim({ params: { shoe: pair({ type: 'pumps' }) }, seconds, settle: 0.2, don: 0, read: ['shoeP'] });
     const move = Math.max(...[0, 1].map((f) => Math.hypot(...r.data.shoeP!.slice(f * 28 + 4, f * 28 + 7)))); const v = Math.max(...r.last.map((d) => d.shoeViolation));
     console.log(`  ${seconds}秒: 置いた位置からのずれ ${move.toFixed(2)}cm 足の突き出し ${(v * 10).toFixed(1)}mm`); assert.ok(r.finite); assert.ok(move < 3, `ずれ ${move}`); assert.ok(v < 0.8, `突き出し ${v}`);
   }
 });
-test('小さすぎる靴は履けない', async () => { const r = await g.sim({ params: { shoe: pair({ type: 'pumps', size: 0.9 }) }, seconds: 5 }); assert.ok(r.finite); assert.deepEqual(r.misfit, [true, true]); assert.deepEqual(r.don, [0, 0]); });
+test('小さすぎる靴は履けない', async () => { const r = await g.sim({ params: { shoe: pair({ type: 'pumps', size: 0.9 }) }, seconds: 9 }); assert.ok(r.finite); assert.deepEqual(r.misfit, [true, true]); assert.deepEqual(r.don, [0, 0]); });
 
 for (const type of ['slim', 'double', 'rope', 'diamond', 'pearl', 'bangle']) test(`アンクレット ${type} は伸びず、皮膚へ食い込まない`, async () => {
   const r = await g.sim({ params: { anklet: pair({ type, thickness: 2.2, slack: 14 }), motion: { mode: 'ankleCircle', amount: 0.6 } }, seconds: 2.5, read: ['jewel', 'jc'] });

@@ -24,8 +24,8 @@ fn withShaft(f: u32, s: ShoePose, on: f32) -> ShoePose {
   var r = s; let D = look.shoeD[f]; if (D.x < 1.0) { return r; }
   let P = pose[f]; let Q = poseShoe[f];
   r.lq = qmul(Q.legQ, qinv(P.legQ)); r.lp = vec4f(Q.legP.xyz - qrot(r.lq, P.legP.xyz), Q.legP.y);
-  let down = ramp(0.985, 0.90, on);
-  r.b = vec4f(ramp(0.82, 0.90, on), mix(D.x, BLB, down), 11.2 + 9.0 * ramp(0.90, 0.92, on), ramp(0.93, 0.88, on)); return r;
+  let down = ramp(0.985, 0.925, on);   // 先に脚の側の筒を足首まで下ろし、続けて靴の側を縮める。重なると履き口だけが輪になって残る
+  r.b = vec4f(ramp(0.82, 0.90, on), mix(D.x, BLB, down), select(10.6 + 3.4 * ramp(0.90, 0.925, on), 19.6, on > 0.925), ramp(0.93, 0.88, on)); return r;
 }
 fn wornPose(f: u32) -> ShoePose {
   let P = pose[f]; let Q = poseShoe[f];
@@ -100,7 +100,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
     for (var i = 0; i < 18 && on > 0.3; i++) {
       let L = qrot(qinv(q), pts[i] - x) + com; let u = closeShoe(open, L / sc, shoeState(f) < 1.5);
       if (!shoeIn(u)) { continue; }
-      volCut = select(-1e3, (mouthH(u, H, look.shoeB[f].z) - 11.2) * 0.9, look.shoeD[f].x > 1.0);
+      volCut = select(-1e3, (mouthH(u, H, look.shoeB[f].z) - 10.6) * 0.9, look.shoeD[f].x > 1.0);
       let e = shoeDist(f, u);
       // 甲革の近くで木型の外へ出ようとする点だけが靴を押す
       if (e.y > 0.03 && e.y < 1.4 && e.x < 0.42) {

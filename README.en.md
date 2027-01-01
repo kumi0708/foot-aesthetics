@@ -219,13 +219,15 @@ To take them off, the shaft slides down to the ankle before the foot comes out.
 
 ### Taking shoes off
 
-Taking the shoes off. The leather flexes and the opening widens. On shoes with straps, the straps open too.
+Shoes come off one foot at a time. Weight shifts onto the supporting foot, the other heel lifts, and the foot slips out and lands behind, toes first. Weight moves over as the heel comes down, and then the other foot follows. Putting shoes on runs in reverse. The pelvis is placed from both foot positions and the weight split, with hip, knee and ankle linked to it, so the feet never hang in the air. If you start while walking, the steps shorten to a stop first.
 
-| ![0 s](docs/images/tech/doff-0.jpg) | ![0.8 s](docs/images/tech/doff-1.jpg) | ![1.5 s](docs/images/tech/doff-2.jpg) |
+The leather flexes and the opening widens. On shoes with straps, the straps open too.
+
+| ![0 s](docs/images/tech/doff-0.jpg) | ![1.5 s](docs/images/tech/doff-1.jpg) | ![2.4 s](docs/images/tech/doff-2.jpg) |
 |:---:|:---:|:---:|
-| 0 s | 0.8 s | 1.5 s |
-| ![2.1 s](docs/images/tech/doff-3.jpg) | ![2.7 s](docs/images/tech/doff-4.jpg) | ![3.6 s](docs/images/tech/doff-5.jpg) |
-| 2.1 s | 2.7 s | 3.6 s |
+| 0 s: standing | 1.5 s: right foot out | 2.4 s: drawn back |
+| ![3.2 s](docs/images/tech/doff-3.jpg) | ![4.8 s](docs/images/tech/doff-4.jpg) | ![7 s](docs/images/tech/doff-5.jpg) |
+| 3.2 s: down, weight shifts | 4.8 s: left foot out | 7 s: feet together |
 
 ## Light and floors
 
@@ -334,9 +336,9 @@ npm run test:gpu
 ```
 
 - `npm test` (21 tests): saving and validating settings, undo, shape coefficients, presets and size checks.
-- `npm run test:gpu` (122 tests): uses your installed Chrome to check joint error and NaN across all motions, knee angles and smoothness when standing and walking, fitting and removing all 19 shoe types, skin never showing through tall boot shafts (nine poses, body shapes and settings, front and back), standing, walking, shoes and tights at the thinnest and fullest body shapes, overlap between foot and shoe while they come on and off, chips in the rim of an empty shoe, still images staying identical when drawn in parts, slipping and lifting of tights, fabric covering the gaps between toes, toes sinking into the sole, chain stretch and penetration, poses not jumping when the motion changes, planted feet neither sliding nor bouncing while walking (bare, stilettos, sneakers), walking outlines staying close to a fully rendered frame, the standing pose settling without sway, reproducibility, and rendered output. It needs a GPU, so GitHub Actions does not run it.
+- `npm run test:gpu` (135 tests): uses your installed Chrome to check joint error and NaN across all motions, knee angles and smoothness when standing and walking, fitting and removing all 19 shoe types, nails never poking through closed toes while walking, skin never showing through tall boot shafts (nine poses, body shapes and settings, front and back), standing, walking, shoes and tights at the thinnest and fullest body shapes, overlap between foot and shoe while they come on and off, never lifting both feet at once, slipping on the supporting foot or jerking the knee while changing shoes (also when reversed midway, for one foot only, or from a walk), chips in the rim of an empty shoe, still images staying identical when drawn in parts, slipping and lifting of tights, fabric covering the gaps between toes, toes sinking into the sole, chain stretch and penetration, poses not jumping when the motion changes, planted feet neither sliding nor bouncing while walking (bare, stilettos, sneakers), walking outlines staying close to a fully rendered frame, the standing pose settling without sway, reproducibility, and rendered output. It needs a GPU, so GitHub Actions does not run it.
 
-The worst values seen in the GPU tests were a joint error of 3.1 mm in motion (6.2 mm with physics settings at their limits), 0.1% stretch in total chain length, and 0 mm penetration of the anklet's core into the skin. While a walking foot is on the ground, the vertical acceleration of the heel and the ball peaked at 870 cm/s² (about 2,260 cm/s² at the ball in the previous version).
+The worst values seen in the GPU tests were a joint error of 3.1 mm in motion (6.2 mm with physics settings at their limits), 0.1% stretch in total chain length, and 0 mm penetration of the anklet's core into the skin. While a walking foot is on the ground, the vertical acceleration of the heel and the ball peaked at 716 cm/s² (about 2,260 cm/s² at the ball in the previous version).
 
 ## Unmet goals and limitations
 

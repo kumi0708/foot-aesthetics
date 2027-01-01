@@ -150,7 +150,7 @@ if (mode === 'looks') {
       const C: Record<string, object> = { heelBoot: { color: '#121011', heel: 9.5 }, midBoot: { color: '#2a1a14' }, kneeBoot: { color: '#14100f', heel: 8 }, ridingBoot: { color: '#3b2015', heel: 2.5 }, laceBoot: { color: '#141314', heel: 3 }, westernBoot: { color: '#8a5430', heel: 4.5 }, slouchBoot: { material: 'suede', color: '#8a6a4e', heel: 6 }, overKnee: { material: 'suede', color: '#8a8078', heel: 8 }, thighBoot: { material: 'enamel', heel: 9.5 } };
       for (const n in C) await shot(`boot-${n}`, [-107.5, 25, 118.4, 1, 32, 9.4, 27.5], { shoe: both({ type: n, material: 'leather', ...C[n] }) }, { frames: 64 });
     },
-    doff: async () => { for (const [i, t] of [0, 0.8, 1.5, 2.1, 2.7, 3.6].entries()) await shot(`doff-${i}`, [-62, 24, 40, -1, 8, 6, 34], { motion: { mode: 'neutral' }, shoe: both({ type: 'pumps' }) }, t ? { don: 0, donTime: t, frames: 64 } : { frames: 64 }); },
+    doff: async () => { for (const [i, t] of [0, 1.5, 2.4, 3.2, 4.8, 7].entries()) await shot(`doff-${i}`, [-104, 25, 74, 2, 21, -10, 25], { motion: { mode: 'neutral' }, shoe: both({ type: 'pumps' }) }, t ? { don: 0, donTime: t, frames: 64 } : { frames: 64 }); },
     light: async () => {
       const P = [19, 3.2, 17, 8.5]; for (let k = 0; k < 4; k++) await shot(`light-${k}`, V.pair, { shoe: both({ type: 'pumps' }), photo: { envPower: 0.01, lights: P.map((p, i) => ({ power: i === k ? p * [1.2, 6, 3, 2.5][k]! : 0 })) } });
       await shot('light-all', V.pair, { shoe: both({ type: 'pumps' }) });

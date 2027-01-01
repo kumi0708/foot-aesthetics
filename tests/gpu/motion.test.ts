@@ -61,3 +61,12 @@ test('歩く足は、体重が載っている間は床と一緒に動く', async
   }
   const v = slip / n; console.log(`  接地中の滑り 平均 ${v.toFixed(1)}cm/s (床の速さ ${a![0]!.belt.toFixed(0)}cm/s, ${n}コマ)`); assert.ok(n > 20, `${n}`); assert.ok(v < a![0]!.belt * 0.2, `${v}`);
 });
+test('素足の立ち姿では、支える足の趾が床に着いている', async () => {
+  const y = await g.page.evaluate(async () => {
+    const F = (globalThis as any).__fa, e = F.engine, d = e.device; await F.capture({ sim: 2, frames: 1, params: {} });
+    const size = 27 * 64, b = d.createBuffer({ size, usage: 9 }), c = d.createCommandEncoder(); c.copyBufferToBuffer(e.buf.bodies, 0, b, 0, size); d.queue.submit([c.finish()]);
+    await b.mapAsync(1); const v = new Float32Array(b.getMappedRange().slice(0)); b.destroy(); return [13, 18, 22].map((k) => v[k * 16 + 1]!);
+  });
+  // 以前、着脱の計算を足しただけで趾先が約2mm持ち上がり、床から浮いて見えたことがある
+  console.log(`  支える足の骨の高さ ${y.map((x) => x.toFixed(2)).join(' / ')}cm`); for (const [i, top] of [1.5, 1.48, 1.2].entries()) assert.ok(y[i]! < top, `${i}: ${y[i]}`);
+});

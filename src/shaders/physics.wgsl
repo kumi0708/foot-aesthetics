@@ -26,6 +26,7 @@ struct Goal { piv: f32,
 @bind var<storage, read_write> diag: array<vec4f>;
 
 var<workgroup> B: array<Body, 27>;
+var<private> hipBack: f32;   // 着脱で骨盤が後ろへ移った距離
 var<private> GS: array<Body, 6>;
 const GAIT_T = 1.25;     // 歩行の1周期(秒)。physics.ts の GAIT と同じ値
 const STRIDE = 80.0;     // 1周期で進む距離(cm)
@@ -41,7 +42,7 @@ fn seg(t: f32, a: f32, b: f32) -> f32 { return ease((t - a) / (b - a)); }
 fn rot2(r: vec2f, a: f32) -> vec2f { let c = cos(a); let s = sin(a); return vec2f(r.x * c - r.y * s, r.x * s + r.y * c); }
 // 足底の傾き(踵が上がる向きが正)。踵でやわらかく着き、平らに載せ、踵を高く上げて送り出す
 fn walkTilt(ph: f32) -> f32 {
-  let x = fract(ph); return (-9.0 * (1.0 - seg(x, 0.0, 0.14)) + 62.0 * seg(x, 0.30, 0.665) - 71.0 * seg(x, 0.62, 0.965)) * DEG;
+  let x = fract(ph); return (-9.0 * (1.0 - seg(x, 0.0, 0.16)) + 62.0 * seg(x, 0.30, 0.665) - 71.0 * seg(x, 0.62, 0.965)) * DEG;
 }
 // 転がる円の中心。靴では、前底と、ヒールの先端の小さな丸みが床に触れる。中心の高さが半径になる
 fn walkBall(flat: f32) -> vec2f { return vec2f(1.2, 16.6); }
@@ -124,9 +125,9 @@ fn goalFor(f: u32) -> Goal {
       let v0 = vec2f(-r.y, r.x + C.x) * v + vec2f(0.0, -L * sw); let a0 = vec2f(-r.y, r.x + C.x) * acc - r * v * v;
       let p1 = walkRoll(walkTilt(0.0) * kt, flat, base) + vec2f(0.0, L * 0.30); let v1 = vec2f(0.0, -L * sw);
       let u2 = u * u; let u3 = u2 * u; let u4 = u3 * u; let u5 = u4 * u;
-      let e = 4.0 * u * (1.0 - u);
+      let e = 4.0 * u * (1.0 - u); let up = sqrt(w);   // 歩き始めと止まり際の小さな一歩でも、足先が床をこすらない高さを残す
       at = p0 * (1.0 - 10.0 * u3 + 15.0 * u4 - 6.0 * u5) + v0 * (u - 6.0 * u3 + 8.0 * u4 - 3.0 * u5) + a0 * (0.5 * u2 - 1.5 * u3 + 1.5 * u4 - 0.5 * u5)
-        + v1 * (-4.0 * u3 + 7.0 * u4 - 3.0 * u5) + p1 * (10.0 * u3 - 15.0 * u4 + 6.0 * u5) + vec2f((3.6 + 1.0 * tall) * w * e * e * e + 1.7 * w * (seg(ph, 0.625, 0.715) - seg(ph, 0.76, 0.96)), 0.0);
+        + v1 * (-4.0 * u3 + 7.0 * u4 - 3.0 * u5) + p1 * (10.0 * u3 - 15.0 * u4 + 6.0 * u5) + vec2f((3.6 + 1.0 * tall) * up * e * e * e + 1.7 * up * (seg(ph, 0.625, 0.715) - seg(ph, 0.76, 0.96)), 0.0);
     }
     // 立っている時の足関節からのずれとして渡す
     g.piv = 0.0; g.lift = at.x - base.x; g.leg.z = at.y - base.y;
@@ -141,12 +142,12 @@ fn goalFor(f: u32) -> Goal {
     g.leg.x = mo.grabF.w - out;
     g.roll = mix(0.0, clamp((4.5 - out) / 36.0, -0.06, 0.06), w);
     g.inv = g.roll + 3.5 * DEG * k * (seg(ph, 0.60, 0.74) - seg(ph, 0.98 - 0.16, 1.0));
-    let on = seg(ph, 0.0, 0.16) - seg(ph, 0.44, 0.62); g.load = mix(1.0, 0.9 * on, w);
+    let on = seg(ph, 0.0, 0.16) - seg(ph, 0.44, 0.62); g.load = mix(1.0, 0.9 * on, ramp(0.0, 0.04, w));   // 小さな一歩でも、浮いている足には体重をかけない
     g.lift -= 0.22 * on * w;   // 体重で足底がわずかに沈み、床に落ち着く
   } else if (mode == 7u) {
     // 重心の移動: モデル立ちの支える脚を、左右で静かに入れ替える。片方のひざがゆるみ切る前に、もう一方が伸び始める
     let c = fract(t / 7.0) * 7.0; let m = seg(c, 0.9, 3.1) - seg(c, 4.4, 6.6);
-    g = modelPose(f, g, select(m, 1.0 - m, f == 1u), 0.45 + 0.55 * a);
+    g = modelPose(f, g, select(m, 1.0 - m, f == 1u), (0.45 + 0.55 * a) * mo.step.z);
   } else if (mode == 8u) {
     // バレエのタンデュ: 踵から母趾球へ床を押して前へ滑らせ、甲と趾を伸ばし、同じ道を戻る。左右交互
     let c = fract(t / 13.0 + 0.5 * s0) * 13.0;
@@ -165,6 +166,7 @@ fn goalFor(f: u32) -> Goal {
 
 // 目標が不連続に変わったら(動作の切り替えなど)、その差を覚えて時間とともに減らし、姿勢を途切れさせない。
 // bodies の末尾に、足ごとに6つ: p = 直前の目標, q = その変化, v = 残っている差, w = 差の速さ
+const RECOIL = 600.0;
 const SWITCH_HL = 0.17;   // 差が半分になる時間(秒)
 fn packGoal(g: Goal) -> array<vec4f, 6> {
   return array<vec4f, 6>(vec4f(g.leg, g.lift), vec4f(g.pitch, g.roll, g.ankle, g.inv), vec4f(g.load, g.spread, g.piv, 0.0),
@@ -221,6 +223,31 @@ fn doffWay(f: u32, u: f32) -> vec4f {
   return r * vec4f(DEG, DEG, 1.0, 1.0);
 }
 
+// 着脱中の片足の目標。u = 道筋の進み, worn = 靴の傾斜に載っている度合い, tilt = 足底の傾き
+struct Way { u: f32, worn: f32, tilt: f32, toe: f32, lift: f32, z: f32 }
+fn carryOf(f: u32) -> f32 { return select(1.0 - mo.step.y, mo.step.y, f == 0u); }
+fn wayOf(f: u32) -> Way {
+  let sh = mo.shoe[f]; if (sh.w < 0.5) { return Way(0.0, 0.0, 0.0, 0.0, 0.0, 0.0); }
+  // 長いブーツは、筒を足首まで下ろし終えるまで足を動かさない
+  let u = select(1.0 - sh.z, max(0.9 - sh.z, 0.0) / 0.9, look.shoeD[f].x > 1.0); let W = doffWay(f, u);
+  let worn = 1.0 - ease((u - 0.72) / 0.26);
+  // 体重の載っていない後ろ足は、つま先で床に触れて踵を上げておく。載るにつれて踵を下ろす
+  let up = 22.0 * DEG * mo.step.x * ramp(0.72, 0.95, u) * (1.0 - ease((carryOf(f) - 0.15) / 0.75));
+  return Way(u, worn, asin(sat(sh.x / 13.4)) * worn + W.x + up, W.y, W.z, W.w);
+}
+// 両足の足首の位置と体重の配分から骨盤を置き、股関節・ひざ・足首がつながるすねの傾きを求める
+const SHIN = 40.0; const THIGH = 39.5; const HIPZ = 6.0;   // finalize.wgsl と同じ値
+fn stepAnkle(f: u32, a: vec2f) -> vec2f {
+  let w = wayOf(f); let b = vec2f(1.0, 16.4); return b + rot2(a - b, w.tilt) + vec2f(w.lift + mo.shoe[f].y * step(0.5, mo.shoe[f].w) * w.worn, w.z);
+}
+// ここで配列を使うと、着脱していない時の趾の形まで変わる(コンパイラの最適化が本体の側で変わるため)。値は1つずつ持つ
+fn stepPitch(f: u32, a: vec2f) -> f32 {
+  let L = (SHIN + THIGH) * 0.992; let hz = HIPZ + hipBack; let p0 = stepAnkle(0u, a); let p1 = stepAnkle(1u, a);
+  let h0 = p0.x + sqrt(max(L * L - sq(hz - p0.y), 400.0)); let h1 = p1.x + sqrt(max(L * L - sq(hz - p1.y), 400.0));
+  let D = vec2f(smin(h0, h1, 3.0), hz) - select(p0, p1, f == 1u); let d = min(length(D), L);
+  return clamp(atan2(D.y, D.x) + acos(clamp((SHIN * SHIN + d * d - THIGH * THIGH) / (2.0 * SHIN * d), -1.0, 1.0)), -0.6, 1.1);
+}
+
 // 1ステップの間は変わらない関節の目標と作用点。反復の前に一度だけ用意する
 struct Joint { qt: vec4f, ra: vec3f, a: u32, rb: vec3f, b: u32, al: f32, ao: f32, ap: f32, act: f32 }
 var<private> J: Joint;
@@ -253,10 +280,10 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) k: u
   let nj = u32(skel[0].y); let nc = u32(skel[0].z); let nk = u32(skel[0].w);
   let bo = 4u; let jo = bo + NB; let co = jo + NJ * 2u; let ko = co + NC * 2u;
   let ankleC = skel[1].xyz;
-  let fit = mo.man2.z > 0.5; var g = goalFor(f); if (!fit) { g = blendGoal(f, g, k == 0u); }
+  let fit = mo.man2.z > 0.5; var g = goalFor(f); g.leg.z += mo.plant[f]; g.lift += mo.plant[f + 2u]; if (!fit) { g = blendGoal(f, g, k == 0u); }
   let sh = mo.shoe[f];
   // 靴を履いている間は、中底の傾斜に合わせて足関節の目標を底屈側へずらす
-  let heelA = select(0.0, asin(sat(sh.x / 13.4)), sh.w > 0.5);
+  let heelA = select(0.0, asin(sat(sh.x / 13.4)), sh.w > 0.5 && sh.z > 0.001);
   // 歩行の足関節は、靴の傾斜を足すだけで床と合う
   g.ankle = mix(max(g.ankle, g.ankle * 0.45 + heelA * step(0.5, sh.w)), g.ankle + heelA, mo.gait);
   if (sh.w > 0.5 && sh.z > 0.9) {
@@ -268,12 +295,21 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) k: u
   let doff = sh.w > 0.5 && sh.z < 0.999; var tilt = 0.0;
   if (doff) {
     // 着脱: 靴の開口部を通る軌道に沿って足を動かす(履くときは逆順)
-    // 長いブーツは、筒を足首まで下ろし終えるまで足を動かさない
-    let u = select(1.0 - sh.z, max(0.9 - sh.z, 0.0) / 0.9, look.shoeD[f].x > 1.0); let w = max(1.0 - ease(u / 0.08), ease((u - 0.92) / 0.08)); let W = doffWay(f, u);
-    for (var i = 0; i < 5; i++) { g.mtp[i] = g.mtp[i] * w - W.y; g.pip[i] *= w; }
-    g.lift = g.lift * w + W.z; g.leg.z += W.w; g.leg.x -= 0.5 * ramp(0.03, 0.12, u) * ramp(1.0, 0.8, u); g.inv *= w; g.roll *= w; g.pitch *= w; g.spread *= w;
-    worn = 1.0 - ease((u - 0.72) / 0.26); tilt = heelA * worn + W.x + (g.ankle - heelA) * w;
-    g.ankle = tilt; g.load *= max(1.0 - ease(u / 0.05), ease((u - 0.95) / 0.05));
+    let Y = wayOf(f); let u = Y.u; let sole0 = g.ankle + g.pitch; let w = max(1.0 - ease(u / 0.08), ease((u - 0.92) / 0.08));
+    for (var i = 0; i < 5; i++) { g.mtp[i] = g.mtp[i] * w - Y.toe; g.pip[i] *= w; }
+    g.lift = g.lift * w + Y.lift; g.leg.z += Y.z; g.leg.x -= 0.5 * ramp(0.03, 0.12, u) * ramp(1.0, 0.8, u); g.inv *= w; g.roll *= w; g.pitch *= w; g.spread *= w;
+    worn = Y.worn; tilt = Y.tilt + (sole0 - heelA) * w;
+    g.ankle = tilt - g.pitch; g.load *= max(1.0 - ease(u / 0.05), ease((u - 0.95) / 0.05));
+  }
+  // 着脱の間は、骨盤を支える足の上へ運び、両脚をそこからつなぐ。体を寄せた分だけ、すねも横へ傾く
+  if (!fit) {
+    hipBack = mix(wayOf(1u).z, wayOf(0u).z, mo.step.y);
+    if (mo.step.x > 0.0) {
+      let k = mo.step.x; let c = carryOf(f); let u = wayOf(f).u;
+      // 足が靴の中にある間は、履き口に当たらないよう、すねの傾きを控える
+      let inside = ramp(0.02, 0.16, u) * ramp(0.58, 0.40, u); let q = stepPitch(f, ankleC.yz); let p = mix(g.pitch, q - 0.5 * inside * max(q, 0.0), k); g.ankle += g.pitch - p; g.pitch = p;
+      let r = 0.085 * (c - 0.5) * k * (1.0 - inside); g.roll += r; g.inv += r; g.load *= mix(1.0, 0.04 + 1.7 * c * c, k);
+    }
   }
   // 前足部を支点にした踵上げの割合。蹴り出しから遊脚へは連続的に移す
   // 足底の傾き = すねの傾き + 足関節の角度。踵が上がる向きが正
@@ -301,7 +337,9 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) k: u
 
   let ns = u32(mo.substeps); let h = mo.dt / f32(ns); let ih2 = 1.0 / (h * h);
   let soft = mix(3.0, 0.35, mo.muscle);
-  let damp = exp(-h * mix(1.0, 16.0, mo.damping));
+  // 高いヒールで支えた足は土踏まずが伸びている。体重が抜けて靴から浮く瞬間に、ばねのように戻らないよう速さを抑える
+  let recoil = select(0.0, mo.step.x * ramp(0.92, 0.98, sh.z) * ramp(0.4, 0.15, carryOf(f)), !fit && sh.w > 1.5);
+  let damp = exp(-h * (mix(1.0, 16.0, mo.damping) + RECOIL * recoil));
   var ten = vec3f(0.0); var angErr = 0.0; var maxPen = 0.0; var press = 0.0;
   if (k < nj) {
     let j0 = skel[jo + k * 2u]; let j1 = skel[jo + k * 2u + 1u];
@@ -325,7 +363,12 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) k: u
   let L = select(pb.w * 1.004, distance(pa, ankleC + qrot(qa, pb.xyz - ankleC)), tty < 2u);
   let ta0 = pa - skel[bo + ta].xyz; let tb0 = pb.xyz - skel[bo + tb].xyz;
   // 着脱中の足は、滑らかな中底の上を滑る。摩擦が強いと坂で止まり、靴を押しのけてしまう
-  let grip = select(1.0, 0.06, doff && sh.z > 0.2 && sh.z < 0.99);
+  // 履き終わりと着地では、ふだんの接地へなめらかに戻す
+  let glide = select(0.0, ramp(1.0, 0.94, sh.z) * ramp(0.07, 0.20, sh.z), doff); // 着いたばかりの素足は、体重を受け取る間に足裏が平らへなじむ。強くかかったままだと、遅れて急に沈む
+  let soak = select(0.0, mo.step.x * ramp(0.04, 0.2, carryOf(f)) * ramp(0.90, 0.72, carryOf(f)), !fit && sh.w > 0.5 && sh.z < 0.03);
+  // モデル立ちから足をそろえる間は、床に引っかからず静かに寄せる。前に残ったまま抜き始めると、一気に戻って弾ける
+  let free = select(0.0, mo.step.x * ramp(0.0, 0.2, mo.step.z), !fit);
+  let grip = mix(1.0, 0.06, max(glide, max(soak, free)));
   // 接触点
   let ck = min(k, nc - 1u); let k0 = skel[co + ck * 2u]; let k1 = skel[co + ck * 2u + 1u]; let cb = u32(k0.x); let cr = k1.xyz - skel[bo + cb].xyz;
 
@@ -397,7 +440,7 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) k: u
           let b = cb; let r0 = qrot(B[b].q, cr); let x = B[b].p.xyz + r0;
           var dep = boneGround(sh, shoeP[f], x, k1.z) + k0.y - x.y; press = 0.0;
           // 急な坂では上下のずれが実際の深さより大きく出る。着脱中は少しずつ押し返し、足を弾かない
-          if (doff) { dep = min(dep * 0.4, 0.04); }
+          dep = mix(dep, min(dep * 0.4, 0.04), glide);
           if (dep > 0.0) {
             let n = vec3f(0.0, 1.0, 0.0); let cn = cross(r0, n); let w = B[b].p.w + B[b].w.w * dot(cn, cn);
             let l = dep / (w + k0.z * mix(1.8, 0.5, mo.tissue) * select(1.0, 0.28, sh.w > 0.5) * ih2);
@@ -489,5 +532,5 @@ fn extract(f: u32, t: vec4f) {
   for (var i = 0u; i < 5u; i++) { low = min(low, B[22u + i].p.y - 1.2); }
   let c = vec3f(anchor.x, max(low, 0.0), anchor.z);
   let st = VOX * 4.0;
-  pose[f].vol = vec4f(vec3f(-6.4, -0.6, -2.2) + round(c / st) * st, 0.0);
+  pose[f].vol = vec4f(vec3f(-6.4, -0.6, -2.2) + round(c / st) * st, hipBack);
 }

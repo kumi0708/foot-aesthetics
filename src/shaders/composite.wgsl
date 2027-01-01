@@ -24,7 +24,7 @@ fn shade(px: vec2i) -> vec3f {
   var col = textureLoad(dT, px, 0).rgb * c.rgb * (1.0 - c.w) + textureLoad(sT, px, 0).rgb;
   if (a.y == 1.0) {
     // 床は奥で背景へ溶ける。引いた視点では、照明機材より手前の床も同じように溶かす
-    let c = length(frame.camPos.xyz); col = mix(col, bg, max(ramp(look.bgA.w * 0.45, look.bgA.w, a.x - max(c - 110.0, 0.0)), ramp(c - 48.0, c - 92.0, a.x) * ramp(125.0, 160.0, c)));
+    let c = length(frame.camPos.xyz); col = mix(col, bg, max(ramp(look.bgA.w * 0.45, look.bgA.w, a.x - max(c - 110.0, 0.0)), ramp(c - 120.0, c - 175.0, a.x) * ramp(125.0, 160.0, c)));
   }
   return col;
 }

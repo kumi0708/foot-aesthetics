@@ -68,7 +68,7 @@ fn unbendSole(sv: vec2f, s0: f32, len: f32, a: f32, strap: bool) -> vec2f {
   return unbend(sv, s0, len, a);
 }
 // 下ろした筒の縁を測る高さ。縁は中底の坂に沿って前ほど低く、抜ける足のすねに当たらない
-fn mouthH(q: vec3f, H: f32, plat: f32) -> f32 { let s = insoleY(q.z, H, plat); return q.y - s - 0.35 * max(H + plat - s, 0.0); }
+fn mouthH(q: vec3f, H: f32, plat: f32) -> f32 { let s = insoleY(q.z, H, plat); return q.y - s - 0.15 * max(H + plat - s, 0.0); }
 // 足ローカル → 靴ローカル。前足部の屈曲を元へ戻し、サイズの倍率を外す
 fn shoeLocal(S: ShoePose, p: vec3f) -> vec3f {
   var q = qrot(qinv(S.q), p - S.p.xyz);

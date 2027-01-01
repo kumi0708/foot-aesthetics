@@ -20,6 +20,13 @@ var<private> jpart: u32;
 var<private> spart: u32;   // 靴のうち、1 = 長いブーツの筒
 fn bootAt(f: u32, p: vec3f) -> f32 { return bootField(f, p, legOf(f, p)).d; }
 
+// 爪が、履いている靴の甲革を内側から突き抜けた所か。肌は革の内側へ押さえて描くので、爪もそこでは革に譲る
+fn nailCovered(f: u32, p: vec3f) -> bool {
+  let S = shoeP[f]; if (S.a.y < 0.5 || S.a.x < 0.999 || look.shoeA[f].w == 4.0 || look.shoeB[f].x == 9.0) { return false; }
+  let q = shoeLocal(S, p); if (!shoeIn(q)) { return false; }
+  let v = textureSampleLevel(shoeT, lin, shoeUV(f, q), 0.0); return max(v.z, volCut) < -0.05 && v.y > 0.08 && v.y < 1.2;
+}
+
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) g: vec3u) {
   if (any(g.xy >= vec2u(frame.res.xy))) { return; }
@@ -34,7 +41,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     var t = marchFoot(f, o, d, 0.0, best / s, 0u, 110, top);
     if (t > 0.0 && t * s < best) { best = t * s; bf = f; id = 2u; }
     let n = marchNails(f, o, d, min(best / s, 400.0));
-    if (n.t > 0.0) { best = n.t * s; bf = f; id = 3u; nh = n; }
+    if (n.t > 0.0 && !(HAS_SHOE && nailCovered(f, o + d * n.t))) { best = n.t * s; bf = f; id = 3u; nh = n; }
     // 靴。透明樹脂は確率的に透過させ、時間方向の平均で半透明にする
     var ts = 0.0; resin = 0.0;
     for (var k = 0; k < 3 && HAS_SHOE; k++) {

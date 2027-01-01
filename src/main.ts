@@ -46,11 +46,22 @@ async function start() {
   // 縦長の画面では、横幅に被写体が収まるまで引く
   let out: [number, number] | null = null;   // 画像を書き出す間だけ、その大きさで構図を決める
   const fit = (wide = 1.42) => { const [W, H] = out ?? [innerWidth, innerHeight]; return Math.max(1, wide / Math.max((W - mg.l - mg.r) / (H - mg.b), 0.3)) * (H / (H - mg.b)); };
+  // 靴を脱いで後ろへ下がると、構図も付いていく。脱いだ靴も画面に残るよう、下がった距離の途中までにする
+  let follow: [number, number] = [0, 0], pull = 1;   // 上下, 前後, 縦長の画面で引く倍率
+  const track = (dt: number) => {
+    const b = engine.physics.retreat(store.state), e = 1 - Math.exp(-dt / 0.45);
+    const thin = Math.min(1, Math.max(0, (1.25 - innerWidth / innerHeight) / 0.5)), q = pull + (1 + (0.24 * thin * b) / 33 - pull) * e;
+    const d = [((-0.11 - 0.13 * thin) * b - follow[0]) * e, ((-0.62 + 0.20 * thin) * b - follow[1]) * e] as const; if (Math.abs(d[0]) + Math.abs(d[1]) < 1e-4) return;
+    cam.position.sub(engine.target).multiplyScalar(q / pull).add(engine.target); pull = q;
+    follow = [follow[0] + d[0], follow[1] + d[1]];
+    for (const p of [cam.position, engine.target]) { p.y += d[0]; p.z += d[1]; }
+    if (fly) { fly.a[1] += d[0]; fly.a[4] += d[0]; fly.a[2] += d[1]; fly.a[5] += d[1]; }
+  };
   const place = (v: View): View => {
-    const k = fit(v[7]); const dx = v[0] - v[3], dy = v[1] - v[4], dz = v[2] - v[5];
+    const k = fit(v[7]) * pull; const dx = v[0] - v[3], dy = v[1] - v[4], dz = v[2] - v[5];
     // 脚の構図で引いた分は床の側へ広げ、脚の上端が画面の中へ入ってこないようにする
     const tall = v[7] !== undefined && v[4] > 10 ? Math.hypot(dx, dy, dz) * Math.tan((v[6] * Math.PI) / 360) * (k * (1 - mg.b / (out?.[1] ?? innerHeight)) - 1) : 0;
-    return [v[3] + dx * k, v[4] + dy * k + tall * 0.7, v[5] + dz * k, v[3], v[4] - tall * 0.8, v[5], v[6]];
+    return [v[3] + dx * k, v[4] + dy * k + tall * 0.7 + follow[0], v[5] + dz * k + follow[1], v[3], v[4] - tall * 0.8 + follow[0], v[5] + follow[1], v[6]];
   };
   const putRaw = (v: View) => { cam.position.set(v[0], v[1], v[2]); engine.target.set(v[3], v[4], v[5]); cam.fov = v[6]; };
   const putView = (v: View) => putRaw(place(v));
@@ -110,7 +121,7 @@ async function start() {
   let awake = 4;
   const wake = (s: number) => { awake = Math.max(awake, s); };
   const cyclic = () => !['stand', 'neutral', 'tiptoe', 'manual'].includes(store.state.motion.mode);
-  const donning = () => [0, 1].some((f) => store.state.shoe[f as 0 | 1].type !== 'none' && Math.abs(engine.physics.donTarget[f as 0 | 1] - engine.physics.don[f as 0 | 1]) > 1e-3);
+  const donning = () => engine.physics.busy(store.state);
 
   const app = new App({
     store, camera: (v) => { stopCine(); camera(v); },
@@ -187,7 +198,7 @@ async function start() {
     if (busy || inflight > 2 || document.hidden) { if (document.hidden) last = now; return; }
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     const s = store.state;
-    reframe(dt);
+    reframe(dt); track(dt);
     if (fly) { fly.t = Math.min(1, fly.t + dt / fly.d); const u = fly.t * fly.t * (3 - 2 * fly.t); const b = place(fly.v); putRaw(fly.a.map((v, i) => v! + (b[i]! - v!) * u) as View); if (fly.t >= 1) fly = null; }
     if (cine >= 0) { cine += dt / 40; if (cine >= 1) { cineDone = true; stopCine(); } else putView(pathAt(cine)); }
     else controls.update();
