@@ -146,14 +146,20 @@ export class Engine {
     this.variants.set(key, await this.lib.compute(key, [flags, ...this.sources[name]], ['main']));
   }
   /** この設定の着脱に使うシェーダーを用意して待つ(撮影・検証用) */
-  async warm(s: State) { const b = this.feature(s); for (const n of ['visible', 'gbuffer', 'direct', 'indirect'] as const) for (const o of b & 1 ? [0, 8] : [0]) for (const l of n.endsWith('direct') ? [b & 3, (b & 3) | 4] : [b & 7]) void this.variant(n, l | o); await this.idle(); }
+  async warm(s: State) { if (this.plain) return; const b = this.feature(s); for (const n of ['visible', 'gbuffer', 'direct', 'indirect'] as const) for (const o of b & 1 ? [0, 8] : [0]) for (const l of n.endsWith('direct') ? [b & 3, (b & 3) | 4] : [b & 7]) void this.variant(n, l | o); await this.idle(); }
   private feature(s: State) {
     const open = s.shoe.some((x, i) => x.type !== 'none' && this.physics.don[i as 0 | 1] < 1);
     return (s.shoe.some((x) => x.type !== 'none') ? 1 : 0) | (s.anklet.some((x) => x.type !== 'none') || s.toeRing.some((x) => x.on) ? 2 : 0) | (s.textile.some((x) => x.type !== 'none') ? 4 : 0) | (open ? 8 : 0);
   }
   /** 作成中の専用シェーダーが揃うまで待つ(計測用) */
   async idle() { while ([...this.variants.values()].includes(null)) await new Promise((r) => setTimeout(r, 20)); }
+  /**
+   * Safari(iPhone の全ブラウザーを含む)は、シェーダーを1つずつ準備し、その間は描画も止まる。途中で固まらないよう、
+   * 全機能入りの版だけを起動時に用意し、後から専用の版を作らない。照明は静止画でも動作中と同じ版を積み上げる
+   */
+  readonly plain = navigator.vendor.startsWith('Apple') || new URLSearchParams(location.search).has('plain');
   private choose(name: Heavy, bits: number): Kernel {
+    if (this.plain) return this.variants.get(name + (name.endsWith('direct') ? 11 : 15))!;
     const k = this.variants.get(name + bits);
     // 履いている間に着脱用も作っておき、脱ぎ始めに間に合わせる
     if (k && (bits & 1)) void this.variant(name, bits | 8);
@@ -163,7 +169,8 @@ export class Engine {
     return this.variants.get(name + (name.endsWith('direct') ? (bits & 4) | 3 : 7))!;
   }
 
-  async init() {
+  /** onProgress は 0〜1。まとめて準備するブラウザーでは呼ばない */
+  async init(onProgress?: (x: number) => void) {
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
     if (!adapter) throw new Error('WEBGPU_UNAVAILABLE');
     this.adapterInfo = [adapter.info.vendor, adapter.info.architecture].filter(Boolean).join(' ');
@@ -186,22 +193,25 @@ export class Engine {
     const heavy = [common, consts, FrameLayout.wgsl, ShapeLayout.wgsl, LookLayout.wgsl, softSampleSrc, footSrc, shoeSampleSrc, shoeGeoSrc]; const head = ['const SHOE_OPEN = true;\n', ...heavy], worn = ['const SHOE_OPEN = false;\n', ...heavy];
     // 靴の木型は、履いて落ち着いた時点の姿勢から取る
     const lastHead = worn.map((x) => (x === footSrc ? x.replaceAll('pose[', 'poseShoe[') : x));
-    const lib = new ShaderLib(d, { VOLFMT: volFmt });
+    // 準備にかかる時間の目安(秒)。進み具合の表示に使う
+    const COST: [RegExp, number][] = [[/^bake\./, 1.5], [/^bakefine/, 4.2], [/^visible/, 5], [/^gbuffer/, 12], [/^direct/, 6.4], [/^indirect/, 7.8], [/^(sss|dof|shoebake)/, 3.6], [/^physics/, 2.8], [/^jewel/, 2.1], [/^legbake/, 1.5], [/^cloth/, 0.9], [/./, 0.3]]; let spent = 0;
+    const step = (n: string) => { spent += COST.find(([r]) => r.test(n))![1]; onProgress?.(Math.min(spent / 74, 1)); };
+    const lib = new ShaderLib(d, { VOLFMT: volFmt }, this.plain ? step : undefined);
     this.sources = {
       visible: [...heavy, spaceSrc, sceneSrc, nailSrc, shoeFieldSrc, propsSrc, jewelSampleSrc, cameraSrc, visibleSrc],
       gbuffer: [...heavy, spaceSrc, sceneSrc, clothSampleSrc, textileSrc, skinSrc, nailSrc, nailMatSrc, floorSrc, shoeMatSrc, shoeFieldSrc, propsSrc, jewelSampleSrc, cameraSrc, gbufferSrc],
       direct: [...heavy, spaceSrc, sceneSrc, skinSrc, floorSrc, shoeFieldSrc, propsSrc, jewelSampleSrc, gemSrc, lightSrc, directSrc],
       indirect: [...heavy, spaceSrc, sceneSrc, skinSrc, floorSrc, shoeFieldSrc, propsSrc, jewelSampleSrc, gemSrc, lightSrc, indirectSrc],
     };
-    this.lib = lib;
+    this.lib = lib; const o = this.plain ? 8 : 0;
     const [bakeOpen, bakefineOpen, bake, bakefine, finalize, , , , , , , temporal, atrous, sss, composite, bloom, dof, taau, shoebake, shoeblur, shoecoarse, shoerelax, post] = await Promise.all([
       lib.compute('bake', [...head, clothSampleSrc, shoeFieldSrc, bakeEvalSrc, bakeSrc], ['coarse', 'prep']),
       lib.compute('bakefine', [...head, clothSampleSrc, shoeFieldSrc, bakeEvalSrc, spaceSrc, bakeFineSrc], ['fine', 'fineFast']),
-      lib.compute('bake', [...worn, clothSampleSrc, shoeFieldSrc, bakeEvalSrc, bakeSrc], ['coarse', 'prep']),
-      lib.compute('bakefine', [...worn, clothSampleSrc, shoeFieldSrc, bakeEvalSrc, spaceSrc, bakeFineSrc], ['fine', 'fineFast']),
+      this.plain ? null : lib.compute('bake', [...worn, clothSampleSrc, shoeFieldSrc, bakeEvalSrc, bakeSrc], ['coarse', 'prep']),
+      this.plain ? null : lib.compute('bakefine', [...worn, clothSampleSrc, shoeFieldSrc, bakeEvalSrc, spaceSrc, bakeFineSrc], ['fine', 'fineFast']),
       lib.compute('finalize', [...head, poseSrc, finalizeSrc], ['main']),
-      this.variant('visible', 7), this.variant('gbuffer', 7), // 全機能入り。個別の構成ができるまでの代用にも使う
-      this.variant('direct', 7), this.variant('direct', 3), this.variant('indirect', 7), this.variant('indirect', 3),
+      this.variant('visible', 7 | o), this.variant('gbuffer', 7 | o), // 全機能入り。個別の構成ができるまでの代用にも使う
+      this.plain ? null : this.variant('direct', 7), this.variant('direct', 3 | o), this.plain ? null : this.variant('indirect', 7), this.variant('indirect', 3 | o),
       lib.compute('temporal', [common, FrameLayout.wgsl, temporalSrc], ['main']),
       lib.compute('atrous', [common, FrameLayout.wgsl, atrousSrc], ['main']),
       lib.compute('sss', [common, FrameLayout.wgsl, sssSrc], ['main']),
@@ -216,7 +226,7 @@ export class Engine {
       lib.render('post', [common, FrameLayout.wgsl, LookLayout.wgsl, postSrc], fmt),
     ]);
     const legbake = await lib.compute('legbake', [common, consts, ShapeLayout.wgsl, softSampleSrc, footSrc, legBakeSrc], ['main']);
-    this.k = { legbake, bakeOpen, bakefineOpen, bake, bakefine, finalize, temporal, atrous, sss, composite, bloom, dof, taau, shoebake, shoeblur, shoecoarse, shoerelax };
+    this.k = { legbake, bakeOpen, bakefineOpen, bake: bake ?? bakeOpen, bakefine: bakefine ?? bakefineOpen, finalize, temporal, atrous, sss, composite, bloom, dof, taau, shoebake, shoeblur, shoecoarse, shoerelax };
     this.post = post;
     const mk = (size: number, usage: number) => d.createBuffer({ size, usage: usage | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
     const S = GPUBufferUsage.STORAGE, U = GPUBufferUsage.UNIFORM;

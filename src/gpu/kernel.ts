@@ -29,13 +29,19 @@ function parse(src: string, visibility: number, fmt: Record<string, string>): { 
 }
 
 export class ShaderLib {
-  constructor(readonly device: GPUDevice, readonly fmt: Record<string, string>) {}
+  private queue: Promise<unknown> = Promise.resolve();
+  /** onStep を渡すと、1つずつ順に準備して、終わるたびに名前を知らせる。Safari は同時に頼んでも順に処理し、全部終わるまで何も返さない */
+  constructor(readonly device: GPUDevice, readonly fmt: Record<string, string>, readonly onStep?: (label: string) => void) {}
+  private make(d: GPUComputePipelineDescriptor): Promise<GPUComputePipeline> {
+    if (!this.onStep) return this.device.createComputePipelineAsync(d);
+    const r = this.queue.then(() => this.device.createComputePipelineAsync(d)).then((p) => { this.onStep!(d.label ?? ''); return p; }); this.queue = r.catch(() => {}); return r;
+  }
   async compute(label: string, sources: string[], entries: string[]): Promise<Kernel> {
     const { code, decls } = parse(sources.join('\n'), GPUShaderStage.COMPUTE, this.fmt);
     const { module, layout, pipelineLayout } = await this.build(label, code, decls);
     const pipes: Record<string, GPUComputePipeline> = {};
     await Promise.all(entries.map(async (e) => {
-      pipes[e] = await this.device.createComputePipelineAsync({ label: `${label}.${e}`, layout: pipelineLayout, compute: { module, entryPoint: e } });
+      pipes[e] = await this.make({ label: `${label}.${e}`, layout: pipelineLayout, compute: { module, entryPoint: e } });
     }));
     return new Kernel(this.device, label, layout, decls, pipes);
   }

@@ -19,7 +19,9 @@ const UNSUPPORTED = ['Chrome または Edge 113 以降（Windows / macOS / Chrom
 async function start() {
   if (!navigator.gpu) { fail('WebGPU が必要です', 'このブラウザーは WebGPU に対応していないため、表示できません。次の環境で開いてください。', UNSUPPORTED); return; }
   const engine = new Engine(canvas);
-  try { await engine.init(); } catch (e) {
+  const bar = h('progress', { max: 1, value: 0 });
+  if (engine.plain) gate.append(h('p', {}, 'はじめて開くときは、準備に1〜2分ほどかかります。次からはすぐに始まります。'), bar);
+  try { await engine.init((x) => { bar.value = x; }); } catch (e) {
     const m = String((e as Error).message);
     if (m === 'WEBGPU_UNAVAILABLE') fail('GPU を利用できません', 'WebGPU には対応していますが、利用できる GPU が見つかりませんでした。', UNSUPPORTED);
     else if (m === 'WEBGPU_LIMITS') fail('GPU の機能が足りません', 'この GPU は、描画に必要な数のバッファやテクスチャを同時に扱えません。別の端末で開いてください。');
@@ -42,11 +44,12 @@ async function start() {
   // 今の構図。視点を手で動かしたら null にして、その後は距離だけを画面に合わせる
   let scene: View | null = HERO, fitK = 1;
   // 縦長の画面では、横幅に被写体が収まるまで引く
-  const fit = (wide = 1.42) => Math.max(1, wide / Math.max((innerWidth - mg.l - mg.r) / (innerHeight - mg.b), 0.3)) * (innerHeight / (innerHeight - mg.b));
+  let out: [number, number] | null = null;   // 画像を書き出す間だけ、その大きさで構図を決める
+  const fit = (wide = 1.42) => { const [W, H] = out ?? [innerWidth, innerHeight]; return Math.max(1, wide / Math.max((W - mg.l - mg.r) / (H - mg.b), 0.3)) * (H / (H - mg.b)); };
   const place = (v: View): View => {
     const k = fit(v[7]); const dx = v[0] - v[3], dy = v[1] - v[4], dz = v[2] - v[5];
     // 脚の構図で引いた分は床の側へ広げ、脚の上端が画面の中へ入ってこないようにする
-    const tall = v[7] !== undefined && v[4] > 10 ? Math.hypot(dx, dy, dz) * Math.tan((v[6] * Math.PI) / 360) * (k * (1 - mg.b / innerHeight) - 1) : 0;
+    const tall = v[7] !== undefined && v[4] > 10 ? Math.hypot(dx, dy, dz) * Math.tan((v[6] * Math.PI) / 360) * (k * (1 - mg.b / (out?.[1] ?? innerHeight)) - 1) : 0;
     return [v[3] + dx * k, v[4] + dy * k + tall * 0.7, v[5] + dz * k, v[3], v[4] - tall * 0.8, v[5], v[6]];
   };
   const putRaw = (v: View) => { cam.position.set(v[0], v[1], v[2]); engine.target.set(v[3], v[4], v[5]); cam.fov = v[6]; };
@@ -85,12 +88,15 @@ async function start() {
   const render = async (w: number, ht: number, n: number, label: string) => {
     busy = true;
     const bar = h('progress', { max: n, value: 0 }); const box = h('div', { className: 'busy glass', role: 'status' }, label, bar); document.body.append(box);
+    const keep = curView(), gap = { ...mg };
     try {
+      // 操作画面を避けるためのずらしを外し、書き出す縦横比で構図を取り直す
+      out = [w, ht]; Object.assign(mg, { l: 0, r: 0, b: 0 }); if (scene && !fly) putView(scene);
       cam.clearViewOffset(); engine.resize(w, ht, 1); cam.aspect = w / ht; engine.apply(store.state); engine.stillFrames = 0;
       for (let i = 0; i < 29 + n; i++) { engine.frame(store.state); await engine.device.queue.onSubmittedWorkDone(); bar.value = i - 28; if (i % 4 === 3) await new Promise((r) => setTimeout(r)); }
       engine.frame(store.state, { maxAccum: 1e9 });
       return await blobOf();
-    } finally { box.remove(); busy = false; layout(false); engine.markDirty(); wake(0.2); }
+    } finally { box.remove(); busy = false; out = null; Object.assign(mg, gap); putRaw(keep); layout(false); engine.markDirty(); wake(0.2); }
   };
   const shot = async (big: boolean) => {
     if (busy) return;

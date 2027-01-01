@@ -106,7 +106,7 @@ These are the intermediate results of a single frame in motion, in order.
 - **Rays**: each pixel marches through the distance field to the first surface it hits. Coarse fields let rays skip the empty space around shoes.
 - **Lighting**: in motion, one light is picked per pixel in proportion to its contribution. Still images evaluate all four.
 - **Denoising**: past frames are reprojected along the motion, then smoothed by a filter that respects shape edges.
-- **Specialized shaders**: scenes without shoes or cloth switch to versions with that work removed.
+- **Specialized shaders**: scenes without shoes or cloth switch to versions with that work removed. Safari stops drawing while it prepares shaders, so there the full version is used throughout.
 
 ### In motion, and after it stops
 
@@ -210,7 +210,8 @@ Open the printed URL in a browser that supports WebGPU. `npm run build` writes a
 
 ## Requirements
 
-- A browser with WebGPU. Only Chrome 159 on macOS 27 (Apple M2) has been tested. The phone layout was checked in Chrome on this Mac with emulated screen sizes and touch input. Real phones, Windows and Safari have not been tested.
+- A browser with WebGPU. Only Chrome 159 on macOS 27 (Apple M2) has been tested. The phone layout was checked in Chrome on this Mac with emulated screen sizes and touch input. Real phones and Windows have not been tested.
+- Safari, and every browser on iPhone, prepares shaders one at a time, so the first visit takes one to two minutes. Later visits reuse the saved result. In WebKit on the M2 Mac, using a window that was not visible on screen, the first start took about 66 seconds and the second about 0.5 seconds, and standing, walking and stilettos rendered without errors. Safari in the iOS simulator has no usable GPU and could not show the page.
 - A GPU that allows at least 10 storage buffers and 5 storage textures per compute stage.
 - On unsupported systems the app explains the reason and what to do instead of drawing.
 
