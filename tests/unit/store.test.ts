@@ -19,6 +19,10 @@ test('壊れた設定は既定値か範囲内へ直る', () => {
   assert.equal(s.nails.length, 10); assert.equal(s.motion.mode, 'stand'); assert.equal(s.motion.paused, false);
   assert.deepEqual(Object.keys(s), Object.keys(d));
 });
+test('以前の版の「足首の太さ」は、ひざ下全体の太さとして読み込む', () => {
+  const a = sanitize({ anatomy: { ankle: 1.1 } }).anatomy; assert.deepEqual([a.ankle, a.calf, a.knee], [1.1, 1.1, 1.1]);
+  const b = sanitize({ anatomy: { ankle: 1.1, calf: 0.9 } }).anatomy; assert.deepEqual([b.calf, b.knee], [0.9, 1]);
+});
 test('別のファイルや壊れた JSON は読み込まず、今の設定を保つ', () => {
   const s = new Store(); s.set('skin.vein', 1.1); const before = JSON.stringify(s.state);
   for (const t of ['{', 'null', '{}', '{"app":"other","state":{}}']) assert.throws(() => s.load(t));

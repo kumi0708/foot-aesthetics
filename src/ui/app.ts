@@ -1,4 +1,5 @@
 import './style.css';
+import { BODIES, bodyOf, bodyPatch } from '../anatomy/body.ts';
 import { STUDIOS, type Ctl, type Studio } from '../core/controls.ts';
 import { ankletNote, ringMisfit, shoeMisfit } from '../core/fit.ts';
 import { HEEL_RANGE } from '../core/look.ts';
@@ -207,6 +208,12 @@ export class App {
     }
     if (id === 'nailColors') return h('div', { className: 'sw' }, ...NAIL_COLORS.map((c) => h('button', { type: 'button', 'aria-label': `色 ${c}`, style: `background:${c}`, onclick: () => st.set(this.paths('nails.#.color'), c) })));
     if (id === 'looks') return h('div', { className: 'looks' }, ...LOOKS.map((l) => h('button', { type: 'button', onclick: () => { st.replace(applyLook(st.state, l.id)); this.host.camera(l.view); this.toast(`${l.name} を適用しました`); } }, h('span', {}, l.name), h('small', {}, l.ja))));
+    if (id === 'bodies') {
+      const box = h('div', { className: 'cams', role: 'group', 'aria-label': '体型' });
+      for (const b of BODIES) box.append(h('button', { type: 'button', className: 'btn', value: b.id, onclick: () => { const s = structuredClone(st.state); Object.assign(s.anatomy, bodyPatch(b.id)); st.replace(s); } }, b.name));
+      this.syncs.push(() => { const on = bodyOf(st.state.anatomy); for (const b of box.children) b.setAttribute('aria-pressed', String((b as HTMLButtonElement).value === on)); });
+      return box;
+    }
     if (id === 'cameras') return h('div', { className: 'cams' }, ...CAMERAS.map((c) => h('button', { type: 'button', className: 'btn', onclick: () => this.host.camera(c.view) }, c.name)));
     const n = h('p', { className: 'note' });
     if (id === 'grab') n.textContent = 'Shift を押しながら足をドラッグすると、つまんで力を加えられます。タッチ操作では長押ししてから動かします。';

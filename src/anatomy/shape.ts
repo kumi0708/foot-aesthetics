@@ -3,8 +3,9 @@
  * 解剖学的な横断面を足軸に沿って並べ、周方向・軸方向とも C2 連続の曲面として WGSL 側で評価する。
  */
 import { naturalSpline, prefilter } from './spline.ts';
+import { footFlesh, legFlesh, toeFlesh, type Flesh } from './body.ts';
 
-export interface AnatomyParams {
+export interface AnatomyParams extends Flesh {
   /** 足長 (cm) */ length: number;
   /** 足幅の倍率 */ width: number;
   /** 足首の太さの倍率 */ ankle: number;
@@ -112,14 +113,13 @@ export interface FootShape {
 /** 解剖学的に同じ標識点を保ちながら、個人差パラメーターから形状係数を組み立てる。 */
 export function buildFootShape(a: AnatomyParams): FootShape {
   const w = a.width;
-  const ar = a.arch;
-  const an = a.ankle;
+  const ar = a.arch * (1 - (a.volume - 1) * 0.6);   // 肉が付くと土踏まずの抉れは浅くなる
   const hr = a.heelRound;
   // 土踏まず: 下内側の指数を小さくすると斜めに抉れ、内側縁の下面が上がる
   const e = (base: number) => Math.max(0.3, 2 + (base - 2) * ar);   // 0 に近づくと断面が壊れるので下限を置く
   const body: Loft = {
     step: 0.75,
-    cap0: [3.05, 3.05 * hr, 2.12],
+    cap0: [3.05, 3.05 * hr * (1 + (footFlesh(a, 3.05).inner - 1) * 0.5), 2.12],
     cap1: null,
     //  z     cx    cy    Wm    Wl    Ht    Hb   n上内 n上外 n下外 n下内
     sections: [
@@ -136,7 +136,10 @@ export function buildFootShape(a: AnatomyParams): FootShape {
       [17.8, 0.18, 1.44, 3.7, 3.82, 1.5, 1.5, 2.2, 1.85, 2.35, 2.45],
       [19.2, 0.14, 1.36, 3.66, 3.74, 1.2, 1.32, 2.3, 2.0, 2.3, 2.4],
       [21.0, 0.1, 1.28, 3.4, 3.4, 0.95, 1.12, 2.3, 2.1, 2.3, 2.3],
-    ].map((r) => [r[0]!, r[1]! * w, r[2]!, r[3]! * w, r[4]! * w, ...r.slice(5)]) as Section[],
+    ].map((r) => {
+      const f = footFlesh(a, r[0]!);
+      return [r[0]!, r[1]! * w, r[2]!, r[3]! * w * f.inner, r[4]! * w * f.outer, r[5]! * f.top, ...r.slice(6, 10), Math.max(0.3, r[10]! + f.innerExp)];
+    }) as Section[],
   };
   // 下腿: 断面は (内外, 前後)。後方の指数を小さくしてアキレス腱の稜線と両脇の窪みを作る
   const leg: Loft = {
@@ -162,9 +165,15 @@ export function buildFootShape(a: AnatomyParams): FootShape {
       [48.0, 0.0, 4.9, 3.8, 3.8, 4.2, 3.9, 2.0, 2.0, 2.0, 2.0],
     ].map((r) => {
       // 太さの倍率は足関節より上だけに効かせ、足部との接続を保つ
-      const k = 1 + (an - 1) * Math.min(1, Math.max(0, (r[0]! - 4) / 4));
-      return [r[0]!, r[1]!, r[2]!, r[3]! * k, r[4]! * k, r[5]! * k, 0.35 * r[6]! + 0.65 * r[6]! * k, ...r.slice(7)];
+      const f = legFlesh(a, r[0]!);
+      return [f.y, r[1]!, r[2]!, r[3]! * f.inner, r[4]! * f.outer, r[5]! * f.front, r[6]! * f.back, r[7]!, r[8]!, f.backExp(r[9]!), f.backExp(r[10]!)];
     }) as Section[],
+  };
+  // 足指: 全体の太さと、指先の腹のふくらみ
+  const toe = toeFlesh(a);
+  const thick = (r: number[], k: number, s0: number, s1: number) => {
+    const p = 1 + (toe.pad - 1) * Math.min(1, Math.max(0, (r[0]! - s0) / (s1 - s0)));
+    return [r[3]! * k * p, r[4]! * k * p, r[5]! * k, r[6]! * k * (1 + (p - 1) * 0.6)];
   };
   const hallux: Loft = {
     step: 0.42,
@@ -198,7 +207,7 @@ export function buildFootShape(a: AnatomyParams): FootShape {
     const cap = 0.68 * k;
     const sections = rows.map((r) => {
       const s = r[0]! * l;
-      return [s, 0, 0, ...r.slice(3, 7).map((v) => v * k), ...r.slice(7)];
+      return [s, 0, 0, ...thick(r, k, 3.6, 5.05), ...r.slice(7)];
     }) as Section[];
     const c = tip - cap;
     sections[sections.length - 1]![0] = Math.max(c, sections[sections.length - 2]![0] + 0.15);
@@ -208,8 +217,8 @@ export function buildFootShape(a: AnatomyParams): FootShape {
   const tl = a.toeLength;
   const sp = a.toeSpread * D;
   const tips = [6.6 * tl, 6.05 * tl * a.secondToe, 5.55 * tl, 5.1 * tl, 4.72 * tl];
-  const kLesser = [1.0, 0.94, 0.9, 0.9];
-  hallux.sections = hallux.sections.map((r) => [r[0] * tl, ...r.slice(1)]) as Section[];
+  const kLesser = [1.0, 0.94, 0.9, 0.9].map((k) => k * toe.width);
+  hallux.sections = hallux.sections.map((r) => [r[0] * tl, r[1], r[2], ...thick(r, toe.width, 3.4, 5.1), ...r.slice(7)]) as Section[];
   hallux.cap1 = [5.62 * tl, 0.98, 2.25];
 
   const lofts = [body, leg, hallux, ...kLesser.map((k, i) => lesser(k, tips[i + 1]!))];
@@ -228,6 +237,11 @@ export function buildFootShape(a: AnatomyParams): FootShape {
     { mtp: [-2.08 * w, 1.52, 16.45], rest: [2 * D - sp * 0.5, -3 * D, -20 * D, -6 * D, -9 * D], pip: 0, dip: 0, tip: tips[3]!, nail: [0, 0.45, 0.375], nailH: [0, 0, 0, 0, 0], scale: 0.9 },
     { mtp: [-3.36 * w, 1.36, 15.4], rest: [5 * D - sp, -4 * D, -17 * D, -8 * D, -17 * D], pip: 0, dip: 0, tip: tips[4]!, nail: [0, 0.39, 0.335], nailH: [0, 0, 0, 0, 0], scale: 0.9 },
   ];
+  // 爪と関節まわりの大きさも指の太さに合わせる
+  // 前足部の幅が変わったら、両端の指の付け根も一緒に動かして段差を作らない
+  const ff = footFlesh(a, 16.5);
+  toes[0]!.mtp[0] *= ff.inner; toes[4]!.mtp[0] *= ff.outer; toes[3]!.mtp[0] *= 1 + (ff.outer - 1) * 0.6;
+  toes.forEach((t) => { t.scale *= toe.width; t.nail[1] *= toe.width; t.nail[2] *= toe.width; });
   toes.forEach((t, i) => {
     if (i === 0) return;
     const l = t.tip / 6.0;

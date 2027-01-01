@@ -20,6 +20,9 @@ export function merge<T>(a: T, b: unknown): T {
  * 外部から読み込んだ設定を検査する。未知の項目は捨て、型違い・範囲外・選択肢外は既定値か端の値へ直す。
  */
 export function sanitize(input: unknown): State {
+  // 以前の版では「足首の太さ」がひざ下全体に効いていた。同じ見た目になるよう、ふくらはぎとひざ下へ写す
+  const old = (input as any)?.anatomy;
+  if (old && typeof old.ankle === 'number' && old.calf === undefined) input = { ...(input as object), anatomy: { ...old, calf: old.ankle, knee: old.ankle } };
   const walk = (d: any, v: any, path: string): any => {
     if (Array.isArray(d)) return d.map((x, i) => walk(x, Array.isArray(v) ? v[i] : undefined, `${path}.${i}`));
     if (d && typeof d === 'object') return Object.fromEntries(Object.keys(d).map((k) => [k, walk(d[k], v && typeof v === 'object' && Object.hasOwn(v, k) ? v[k] : undefined, path ? `${path}.${k}` : k)]));

@@ -1,4 +1,5 @@
 import type { AnatomyParams } from '../anatomy/shape.ts';
+import { FLESH } from '../anatomy/body.ts';
 
 /** 足の添字は 0 = 右足, 1 = 左足。色はすべて #rrggbb。 */
 export type Pair<T> = [T, T];
@@ -59,7 +60,7 @@ const ring = (): ToeRing => ({ on: false, toe: 1, metal: 'gold', color: '#dfe9ff
 
 export function defaultState(): State {
   return {
-    anatomy: { length: 23.5, width: 1, ankle: 1, arch: 1, toeLength: 1, secondToe: 1, heelRound: 1, toeSpread: 0, tendon: 1.3, asymmetry: 0 },
+    anatomy: { length: 23.5, width: 1, ankle: 1, arch: 1, toeLength: 1, secondToe: 1, heelRound: 1, toeSpread: 0, tendon: 1.3, asymmetry: 0, ...FLESH },
     skin: { melanin: 0.27, hemoglobin: 0.42, blush: 1, sss: 1, rough: 0.45, oil: 0.45, pore: 1, wrinkle: 1, vein: 0.6 },
     nails: Array.from({ length: 10 }, nail),
     nailShape: { length: 0.12, round: 0.5, thickness: 1, cuticle: 0.5 },

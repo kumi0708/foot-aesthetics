@@ -204,14 +204,14 @@ async function start() {
     if (moving && !lowRes) { lowRes = true; layout(false); } else if (!moving && lowRes && stillT > 0.18) { lowRes = false; layout(true); }
     let drew = true;
     if (moving) {
-      engine.apply(s);
+      engine.apply(s, true);
       const t0 = performance.now(); inflight++;
       engine.frame(s, { steps, moving });
       void engine.device.queue.onSubmittedWorkDone().then(() => { inflight--; frameMs += (performance.now() - t0 - frameMs) * 0.08; });
       fpsN++;
     } else if (!engine.drawing && inflight < 2) {
       // 静止画の1枚は重い。先にためると、動き出しや視点操作がその分だけ待たされる
-      engine.apply(s);
+      engine.apply(s, true);
       engine.frameInParts(s, { maxAccum: 700 }, (ok) => { drew = ok; if (!ok) return; fpsN++; inflight++; void engine.device.queue.onSubmittedWorkDone().then(() => { inflight--; }); });
     }
     if (now - fpsT > 500) { fps = (fpsN * 1000) / (now - fpsT); fpsN = 0; fpsT = now; adapt(moving); }

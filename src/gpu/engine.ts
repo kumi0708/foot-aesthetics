@@ -51,6 +51,7 @@ import finalizeSrc from '../shaders/finalize.wgsl?raw';
 import { StructLayout } from './layout.ts';
 import { ShaderLib, type Kernel, type Resource } from './kernel.ts';
 import { GpuTimer } from './timer.ts';
+import { LEG_ONLY, legRoom, malleolusShift, relief } from '../anatomy/body.ts';
 import { buildFootShape, TABLE_FLOATS, type FootShape } from '../anatomy/shape.ts';
 import { LookLayout, packLook } from '../core/look.ts';
 import { defaultState, type State } from '../core/state.ts';
@@ -58,7 +59,7 @@ import { CLOTH_NODES, Physics, SOFT_NODES } from './physics.ts';
 import { buildSkeleton, schedule, SKEL_VEC4 } from '../anatomy/skeleton.ts';
 
 /** ひざ下までの下腿の距離場(0.2cm 間隔) */
-const LEG = [60, 172, 76] as const;
+const LEG = [60, 172, 80] as const;
 export const VOL = { cnx: 32, cny: 72, cnz: 72, vox: 0.1 };
 export const FrameLayout = new StructLayout('Frame', {
   viewProj: 'mat4x4f', invViewProj: 'mat4x4f', prevViewProj: 'mat4x4f',
@@ -119,6 +120,8 @@ export class Engine {
   private lin!: GPUSampler;
   private prevVP: Float32Array | null = null;
   private shapeKey = '';
+  /** 足側の体形(ふくらはぎ等を除く)と、それに合わせ終えた宝飾・靴の木型の状態 */
+  private footKey = ''; private jewelFoot = ''; private lastFoot = ''; private waitFoot = ''; private waitFrom = 0; private bones: [number, number, number][] | null = null;
   private lookKey = '';
   private camKey = '';
   private textileKey = '';
@@ -189,7 +192,7 @@ export class Engine {
     this.ctx = this.canvas.getContext('webgpu')!;
     this.ctx.configure({ device: d, format: fmt, alphaMode: 'opaque' });
     this.timer = new GpuTimer(d);
-    const consts = `const CNX = ${VOL.cnx}u; const CNY = ${VOL.cny}u; const CNZ = ${VOL.cnz}u; const VOX = ${VOL.vox};\n// ジュエリーのバッファ配置\nconst LVOX = 0.2; const LDIM = vec3u(${LEG.join('u, ')}u); const LEXT = vec3f(LDIM) * LVOX; const LEG0 = vec3f(-6.0, 12.5, -3.4);\nconst LCUT = 13.5; const LTOP = 46.3; const LEGCLOTH = 0.03;\nconst JN = 64u; const JS = 72u; const JRING = 432u;\n`;
+    const consts = `const CNX = ${VOL.cnx}u; const CNY = ${VOL.cny}u; const CNZ = ${VOL.cnz}u; const VOX = ${VOL.vox};\n// ジュエリーのバッファ配置\nconst LVOX = 0.2; const LDIM = vec3u(${LEG.join('u, ')}u); const LEXT = vec3f(LDIM) * LVOX; const LEG0 = vec3f(-6.0, 12.5, -4.2);\nconst LCUT = 13.5; const LTOP = 46.3; const LEGCLOTH = 0.03;\nconst JN = 64u; const JS = 72u; const JRING = 432u;\n`;
     const heavy = [common, consts, FrameLayout.wgsl, ShapeLayout.wgsl, LookLayout.wgsl, softSampleSrc, footSrc, shoeSampleSrc, shoeGeoSrc]; const head = ['const SHOE_OPEN = true;\n', ...heavy], worn = ['const SHOE_OPEN = false;\n', ...heavy];
     // 靴の木型は、履いて落ち着いた時点の姿勢から取る
     const lastHead = worn.map((x) => (x === footSrc ? x.replaceAll('pose[', 'poseShoe[') : x));
@@ -264,29 +267,44 @@ export class Engine {
   }
 
   markDirty() { this.dirty = true; }
-  /** 変更があった設定だけを GPU へ送る。戻り値は見た目が変わったか */
-  apply(s: State) {
-    const ak = JSON.stringify(s.anatomy);
+  /**
+   * 変更があった設定だけを GPU へ送る。defer を付けると、体形だけが変わったときの靴の作り直しを、
+   * つまみの動きが止まるまで待つ(作り直しは重く、動かすたびに行うと画面が止まる)
+   */
+  apply(s: State, defer = false) {
+    const ak = JSON.stringify(s.anatomy), fk = JSON.stringify(s.anatomy, (k, v) => (LEG_ONLY.includes(k) ? undefined : v));
+    let smooth = false;
     if (ak !== this.shapeKey) {
-      this.shapeKey = ak;
+      const foot = fk !== this.footKey;
+      this.shapeKey = ak; this.footKey = fk;
       this.shape = buildFootShape(s.anatomy);
       const w = ShapeLayout.writer();
-      w.set('tendon', [s.anatomy.tendon, 0, 0, 0]);
+      w.set('tendon', [s.anatomy.tendon * relief(s.anatomy), malleolusShift(s.anatomy), 0, 0]);
       this.shape.toes.forEach((t, i) => { w.set('nail', [...t.nail, t.nailH[4]], i); w.set('nailH', t.nailH.slice(0, 4), i); w.set('toeRest', [t.rest[1], t.rest[2], t.rest[3], t.rest[0]], i); });
       w.set('toeLen', this.shape.toes.slice(0, 4).map((t) => t.tip), 0); w.set('toeLen', [this.shape.toes[4]!.tip, 0, 0, 0], 1);
       this.device.queue.writeBuffer(this.buf.shape!, 0, w.data);
       this.device.queue.writeBuffer(this.buf.tab!, 0, this.shape.tables as Float32Array<ArrayBuffer>);
-      this.device.queue.writeBuffer(this.buf.skel!, 0, buildSkeleton(this.shape).data);
       const enc = this.device.createCommandEncoder(), lp = enc.beginComputePass({ label: 'legbake' });
       lp.setPipeline(this.k.legbake.pipes.main!); lp.setBindGroup(0, this.k.legbake.bind({ ...this.buf, legOut: this.view.legT! }));
       lp.dispatchWorkgroups(LEG[0] / 4, LEG[1] / 4, LEG[2] / 4); lp.end(); this.device.queue.submit([enc.finish()]);
-      this.physics.reset();
-      const p = restPose(this.shape);
-      for (const b of ['pose', 'posePrev', 'poseShoe']) for (const f of [0, 1]) this.device.queue.writeBuffer(this.buf[b]!, f * POSE_FLOATS * 4, p);
+      if (foot) {
+        const sk = buildSkeleton(this.shape), old = this.bones;
+        this.device.queue.writeBuffer(this.buf.skel!, 0, sk.data); this.bones = sk.rest;
+        // 骨の位置がわずかに変わるだけなら、動きを止めずに形だけを入れ替える。離れた形へ移るときは立ち直す
+        smooth = !!old && sk.rest.every((p, i) => Math.hypot(p[0] - old[i]![0], p[1] - old[i]![1], p[2] - old[i]![2]) < 0.12);
+        const p = restPose(this.shape);
+        for (const b of ['pose', 'posePrev']) for (const f of [0, 1]) {
+          const at = f * POSE_FLOATS * 4;
+          if (!smooth) this.device.queue.writeBuffer(this.buf[b]!, at, p);
+          // 趾の付け根・太さと、関節の位置だけを書く。角度は物理が持っている
+          else for (let i = 0; i < 5; i++) for (const o of [20 + i * 12, 28 + i * 12]) this.device.queue.writeBuffer(this.buf[b]!, at + o * 4, p, o, 4);
+        }
+        if (!smooth) { this.physics.reset(); for (const f of [0, 1]) this.device.queue.writeBuffer(this.buf.poseShoe!, f * POSE_FLOATS * 4, p); }
+      }
       this.dirty = true;
     }
     const lk = JSON.stringify([s.skin, s.nails, s.nailShape, s.textile, s.shoe, s.anklet, s.toeRing, s.photo, s.stance]) + `${this.canvas.width}x${this.canvas.height}`;
-    const sk = JSON.stringify([s.shoe.map(({ type, heel, heelWidth, width, size, toe, strap }) => [type, heel, heelWidth, width, size, toe, strap]), this.shapeKey]);
+    const sk = JSON.stringify([s.shoe.map(({ type, heel, heelWidth, width, size, toe, strap }) => [type, heel, heelWidth, width, size, toe, strap])]);
     const tk = s.textile.map((t) => t.type).join();
     if (tk !== this.textileKey) { this.textileKey = tk; this.physics.clothInit = true; this.dirty = true; }
     if (lk !== this.lookKey) {
@@ -295,9 +313,15 @@ export class Engine {
       this.stillFrames = 0; this.lookAge = 0;
     }
     // 木型のベイクは設定(look)の書き込みを終えてから行う
-    const jk = JSON.stringify([s.anklet.map((x) => [x.type, x.height, x.thickness, x.slack, x.count, x.charm]), s.toeRing, this.shapeKey]);
-    if (jk !== this.jewelKey) { this.jewelKey = jk; this.physics.jewelInit = true; this.dirty = true; this.settle(s, 6); }
-    if (sk !== this.shoeKey) { this.shoeKey = sk; this.refitShoes(s); }
+    const jk = JSON.stringify([s.anklet.map((x) => [x.type, x.height, x.thickness, x.slack, x.count, x.charm]), s.toeRing]);
+    if (jk !== this.jewelKey || fk !== this.jewelFoot) {
+      const same = jk === this.jewelKey; this.jewelKey = jk; this.jewelFoot = fk; this.physics.jewelInit = true; this.dirty = true;
+      if (!(same && smooth) || s.motion.paused) this.settle(s, 6);
+    }
+    if (sk !== this.shoeKey) { this.shoeKey = sk; this.lastFoot = fk; this.refitShoes(s); } else if (fk !== this.lastFoot) {
+      if (fk !== this.waitFoot) { this.waitFoot = fk; this.waitFrom = performance.now(); }
+      if (!defer || s.shoe.every((x) => x.type === 'none') || performance.now() - this.waitFrom > 250) { this.lastFoot = fk; if (s.shoe.some((x) => x.type !== 'none')) this.refitShoes(s); }
+    }
   }
   /** 時刻を進めずに物理だけを落ち着かせる(一時停止中の設定変更にも形が追従する) */
   private settle(s: State, n: number) {
@@ -420,7 +444,7 @@ export class Engine {
     const focus = s.photo.focus > 0 ? s.photo.focus : this.autoFocus || cam.position.distanceTo(this.target);
     const lens = s.photo.fstop >= 21 ? 0 : Math.min(6.5, 2.4 / (2 * tanH)) / (2 * s.photo.fstop) * Math.min(1, focus / 45);
     f.set('lens', [lens, focus, converge ? 1 : 0, dz]);
-    const st = s.stance, sc = this.shape.scale;
+    const st = { ...s.stance, gap: s.stance.gap + legRoom(s.anatomy) }, sc = this.shape.scale;
     // 歩くときは足先を進行方向へ揃える。切り替えで向きが飛ばないよう、少しずつ寄せる
     this.toeOut += ((s.motion.mode === 'walk' ? 0 : 1) - this.toeOut) * (opt.steps || opt.moving ? 1 - Math.exp(-(opt.steps ?? 0) / 14) : 1);
     const yaw = (st.yaw * Math.PI * this.toeOut) / 180;

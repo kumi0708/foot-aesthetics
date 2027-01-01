@@ -1,3 +1,4 @@
+import { legRoom } from '../anatomy/body.ts';
 import { StructLayout } from './layout.ts';
 import type { Kernel } from './kernel.ts';
 import type { GpuTimer } from './timer.ts';
@@ -89,7 +90,7 @@ export class Physics {
       put('muscle', p.muscle); put('damping', p.damping); put('friction', p.friction); put('tissue', p.tissue);
       put('man', [m.ankle, m.toeFlex, m.toeSpread, m.heel]); put('man2', [m.shift, this.resetPending ? 1 : 0, this.fitting ? 1 : 0, this.fitting ? 0 : this.belt]);
       put('grab', this.grab ? [...this.grab.p, this.grab.foot] : [0, 0, 0, -1]);
-      put('grabF', [...(this.grab?.f ?? [0, 0, 0]), s.stance.gap / 2]); // w = 両足の中心線までの距離
+      put('grabF', [...(this.grab?.f ?? [0, 0, 0]), (s.stance.gap + legRoom(s.anatomy)) / 2]); // w = 両足の中心線までの距離
       s.shoe.forEach((x, f) => {
         const g = shoeGeometry(x);
         // 着脱は約3.4秒かけて進める。実際の靴の動きは接触計算が決める

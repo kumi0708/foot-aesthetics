@@ -59,6 +59,22 @@ The foot is not a polygon mesh. It is a function that returns the distance from 
 |:---:|:---:|
 | Section through a foot. Lines are 2.5 mm apart | The same section in pumps. Black is the shoe |
 
+### Body shape
+
+![From left: slender, standard, toned, full](docs/images/bodies.jpg)
+
+From left: slender, standard, toned and full. Pick one of six body types, then adjust each part.
+
+| Part | Settings |
+|---|---|
+| Overall | Fullness. As it rises, tendons, ankle bones and the hollow of the arch soften |
+| Calf | Thickness, fullness at the back, inner and outer bulge, height of the bulge, thickness below the knee |
+| Ankle | Thickness, Achilles definition, ankle bone prominence |
+| Foot | Length, width, instep, arch, ball, outer edge, heel padding and roundness |
+| Toes | Thickness, pad fullness, length, second toe length, spread |
+
+Each setting changes the cross-section coefficients of one part and blends smoothly into its neighbors. The shoe last, tights and anklet are rebuilt to fit. When several settings add up to too much, thickness eases toward a limit, and the stance widens to help keep the legs from overlapping.
+
 Red is inside the foot and blue is outside. The outer lines look irregular because distances far from the surface are estimated conservatively to save work.
 
 ## Physics: from bones to cloth on the GPU
@@ -288,8 +304,8 @@ npm test
 npm run test:gpu
 ```
 
-- `npm test` (16 tests): saving and validating settings, undo, shape coefficients, presets and size checks.
-- `npm run test:gpu` (81 tests): uses your installed Chrome to check joint error and NaN across all motions, fitting and removing shoes, overlap between foot and shoe while they come on and off, chips in the rim of an empty shoe, still images staying identical when drawn in parts, slipping and lifting of tights, toes sinking into the sole, chain stretch and penetration, poses not jumping when the motion changes, planted feet neither sliding nor bouncing while walking (bare, stilettos, sneakers), the standing pose settling without sway, reproducibility, and rendered output. It needs a GPU, so GitHub Actions does not run it.
+- `npm test` (20 tests): saving and validating settings, undo, shape coefficients, presets and size checks.
+- `npm run test:gpu` (93 tests): uses your installed Chrome to check joint error and NaN across all motions, fitting and removing shoes, standing, walking, shoes and tights at the thinnest and fullest body shapes, overlap between foot and shoe while they come on and off, chips in the rim of an empty shoe, still images staying identical when drawn in parts, slipping and lifting of tights, toes sinking into the sole, chain stretch and penetration, poses not jumping when the motion changes, planted feet neither sliding nor bouncing while walking (bare, stilettos, sneakers), the standing pose settling without sway, reproducibility, and rendered output. It needs a GPU, so GitHub Actions does not run it.
 
 The worst values seen in the GPU tests were a joint error of 3.1 mm in motion (6.2 mm with physics settings at their limits), 0.1% stretch in total chain length, and 0 mm penetration of the anklet's core into the skin. While a walking foot is on the ground, the vertical acceleration of the heel and the ball peaked at 870 cm/s² (about 2,260 cm/s² at the ball in the previous version).
 

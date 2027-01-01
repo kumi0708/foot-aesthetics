@@ -186,8 +186,9 @@ fn footSDF(f: u32, p: vec3f) -> FootD {
   if (l.z < 15.5) { dl = loft(1u, l.x, l.z, l.y).d; }
   d = smin(d, dl, 3.4);
   // 内果は前上方・外果は後下方にずれる
-  let mm = ellipsoid(l - vec3f(1.62, 7.9, 5.9), vec3f(1.12, 1.9, 1.35));
-  let lm = ellipsoid(l - vec3f(-1.72, 6.9, 4.7), vec3f(1.04, 2.1, 1.05));
+  let mal = shape.tendon.y;   // くるぶしを横へ出す量
+  let mm = ellipsoid(l - vec3f(1.62 + mal, 7.9, 5.9), vec3f(1.12, 1.9, 1.35));
+  let lm = ellipsoid(l - vec3f(-1.72 - mal, 6.9, 4.7), vec3f(1.04, 2.1, 1.05));
   d = smin(d, mm, 2.2);
   d = smin(d, lm, 2.0);
   // 踵骨隆起とアキレス腱の付着部をなだらかにつなぐ
