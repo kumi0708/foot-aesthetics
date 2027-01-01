@@ -170,7 +170,7 @@ fn footSDF(f: u32, p: vec3f) -> FootD {
   var b = b0;
   let l = legInv(pose[f].legQ, lp, p);
   var d = 1e3;
-  // なめらかな結合(幅 4.6 と 1.4)が届かない場所では、足部・下腿の断面を評価しない。表面近傍の値は変わらない
+  // なめらかな結合(幅 3.4 と 1.4)が届かない場所では、足部・下腿の断面を評価しない。表面近傍の値は変わらない
   let web = webCut(b0);
   if (web > 2.4) { d = web; }
   else if (b0.y > 16.5) { d = b0.y - 11.0; }
@@ -182,12 +182,12 @@ fn footSDF(f: u32, p: vec3f) -> FootD {
   // 腱: 足首前面から各趾へ走る稜線。収縮時に盛り上がる
   var dl = l.z - 9.5;
   if (l.z < 15.5) { dl = loft(1u, l.x, l.z, l.y).d; }
-  d = smin(d, dl, 4.6);
+  d = smin(d, dl, 3.4);
   // 内果は前上方・外果は後下方にずれる
-  let mm = ellipsoid(l - vec3f(1.98, 7.9, 6.0), vec3f(1.16, 1.45, 1.3));
-  let lm = ellipsoid(l - vec3f(-2.08, 6.9, 4.7), vec3f(1.08, 1.6, 1.0));
-  d = smin(d, mm, 1.7);
-  d = smin(d, lm, 1.5);
+  let mm = ellipsoid(l - vec3f(1.62, 7.9, 5.9), vec3f(1.12, 1.9, 1.35));
+  let lm = ellipsoid(l - vec3f(-1.72, 6.9, 4.7), vec3f(1.04, 2.1, 1.05));
+  d = smin(d, mm, 2.2);
+  d = smin(d, lm, 2.0);
   // 踵骨隆起とアキレス腱の付着部をなだらかにつなぐ
   if (d < 1.6 && shape.tendon.x > 0.0) { d -= tendonRelief(f, lp.w, b); }
 

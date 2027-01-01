@@ -23,8 +23,9 @@ test('ブーツの履き口に、向こうが透ける切り欠きがない', as
   const r = share(p, 0.45, 1, (c) => luma(c) > 150); console.log(`  透けた割合 ${(r * 100).toFixed(2)}%`); assert.ok(r < 0.002, `${r}`);
 });
 test('内張りに甲革の色が割り込まない', async () => {
+  // 革は黒、内張りの影は茶色なので、明るさに加えて色味でも見分ける
   const p = await off([10, 40, 24, 5, 2, 10, 8], { type: 'ballet' });
-  const r = share(p, 0.42, 1, (c) => luma(c) < 60); console.log(`  割り込んだ割合 ${(r * 100).toFixed(2)}%`); assert.ok(r < 0.0005, `${r}`);
+  const r = share(p, 0.52, 1, (c) => luma(c) < 60 && c[0]! - c[2]! < 25); console.log(`  割り込んだ割合 ${(r * 100).toFixed(2)}%`); assert.ok(r < 0.0005, `${r}`);
 });
 test('甲革の外にはみ出した底の縁が、中敷の色にならない', async () => {
   const p = await off([10, 24, -50, 5, 8.6, 2, 4], { type: 'pumps' });

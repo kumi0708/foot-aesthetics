@@ -68,14 +68,14 @@ export function defaultState(): State {
     motion: { mode: 'stand', amount: 0.7, speed: 1, timeScale: 1, paused: false, ankle: 0, toeFlex: 0, toeSpread: 0, heel: 0, shift: 0 },
     photo: {
       lights: [
-        { az: -62, el: 40, dist: 105, w: 52, h: 46, power: 19, kelvin: 5300 },
-        { az: 70, el: 18, dist: 120, w: 30, h: 60, power: 3.2, kelvin: 6600 },
-        { az: 158, el: 38, dist: 110, w: 60, h: 22, power: 17, kelvin: 5700 },
-        { az: 98, el: 67, dist: 120, w: 74, h: 30, power: 8.5, kelvin: 5800 },
+        { az: -62, el: 42, dist: 105, w: 44, h: 40, power: 27, kelvin: 5000 },
+        { az: 70, el: 18, dist: 120, w: 30, h: 60, power: 2.4, kelvin: 6600 },
+        { az: 154, el: 36, dist: 110, w: 60, h: 24, power: 24, kelvin: 5900 },
+        { az: 98, el: 67, dist: 120, w: 74, h: 30, power: 4.5, kelvin: 5800 },
       ],
-      envTop: '#cfd6e2', envMid: '#a9a39c', envBot: '#8d7f74', envPower: 0.3,
-      bg: '#d9d2ca', bg2: '#a79c92', floor: 'marble', floorColor: '#e6e0da', floorGloss: 0.45,
-      exposure: 2.3, kelvin: 6500, fstop: 8, focus: 0, bloom: 0.05, contrast: 1.95, saturation: 1.3, vignette: 0.25, grain: 0.008,
+      envTop: '#cfd6e2', envMid: '#a9a39c', envBot: '#8d7f74', envPower: 0.21,
+      bg: '#dcccbc', bg2: '#7a675a', floor: 'marble', floorColor: '#e2d8ce', floorGloss: 0.45,
+      exposure: 2.3, kelvin: 6500, fstop: 11, focus: 0, bloom: 0.05, contrast: 1.95, saturation: 1.24, vignette: 0.25, grain: 0.008,
     },
     stance: { gap: 12.4, yaw: 7, stagger: 0 },
   };

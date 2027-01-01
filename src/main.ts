@@ -150,7 +150,7 @@ async function start() {
     engine.cancel();   // 描きかけの静止画は古い設定のものなので捨てる
     const k = JSON.stringify([s.anatomy, s.shoe, s.textile, s.anklet, s.toeRing, s.physics, s.motion, s.stance]);
     if (k !== physKey) { physKey = k; wake(3); }
-    if (s.motion.mode !== modeKey) { if (modeKey === 'walk' || s.motion.mode === 'walk') { engine.physics.reset(); engine.physics.time = 0; } modeKey = s.motion.mode; wake(4); }
+    if (s.motion.mode !== modeKey) { modeKey = s.motion.mode; wake(4); }
     const sk = s.shoe.map((x) => x.type).join();
     if (sk !== shoeKey) { shoeKey = sk; engine.physics.donTarget = [1, 1]; if (!donning()) engine.physics.don = [1, 1]; }
   });

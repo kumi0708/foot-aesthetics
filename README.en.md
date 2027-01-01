@@ -63,7 +63,7 @@ Red is inside the foot and blue is outside. The outer lines look irregular becau
 
 ## Physics: from bones to cloth on the GPU
 
-No prepared animation is played back. Muscle and tendon forces pull the bones toward a target pose, and soft tissue, cloth, shoes and chains follow.
+No prepared animation is played back. Muscle and tendon forces pull the bones toward a target pose, and soft tissue, cloth, shoes and chains follow. When the motion changes, the previous pose and its speed carry over and blend out in about half a second. In walking, the tilt of the shin and sole follows the well-known pattern of level gait from heel strike to push-off, and a planted foot moves at the speed of the floor.
 
 | ![Skeleton, standing](docs/images/tech/bones-stand.jpg) | ![Skeleton, on tiptoe](docs/images/tech/bones-tiptoe.jpg) |
 |:---:|:---:|
@@ -267,9 +267,9 @@ npm run test:gpu
 ```
 
 - `npm test` (16 tests): saving and validating settings, undo, shape coefficients, presets and size checks.
-- `npm run test:gpu` (74 tests): uses your installed Chrome to check joint error and NaN across all motions, fitting and removing shoes, overlap between foot and shoe while they come on and off, chips in the rim of an empty shoe, still images staying identical when drawn in parts, slipping and lifting of tights, toes sinking into the sole, chain stretch and penetration, reproducibility, and rendered output. It needs a GPU, so GitHub Actions does not run it.
+- `npm run test:gpu` (77 tests): uses your installed Chrome to check joint error and NaN across all motions, fitting and removing shoes, overlap between foot and shoe while they come on and off, chips in the rim of an empty shoe, still images staying identical when drawn in parts, slipping and lifting of tights, toes sinking into the sole, chain stretch and penetration, poses not jumping when the motion changes, planted feet not sliding while walking, reproducibility, and rendered output. It needs a GPU, so GitHub Actions does not run it.
 
-The worst values seen in the GPU tests were a joint error of 4.3 mm in motion (5.8 mm with physics settings at their limits), 0.1% stretch in total chain length, and 0 mm penetration of the anklet's core into the skin.
+The worst values seen in the GPU tests were a joint error of 2.6 mm in motion (5.5 mm with physics settings at their limits), 0.1% stretch in total chain length, and 0 mm penetration of the anklet's core into the skin.
 
 ## Unmet goals and limitations
 
@@ -277,9 +277,9 @@ The worst values seen in the GPU tests were a joint error of 4.3 mm in motion (5
 - In motion, outlines are rebuilt by accumulating low-resolution frames over time. Fast-moving parts and newly uncovered surfaces have too few frames to draw on, so some roughness or blur remains there until movement stops.
 - In motion, reflected jewelry is drawn as a thin tube without individual links or stones, and jewelry is left out of indirect light. Still images compute both in full detail.
 - In wide shots, the top of the shin is dissolved into the background.
-- While a shoe goes on or comes off, the foot and shoe shapes overlap by up to about 1 cm (about 1.3 cm for low booties). The skin is pressed to the inside of the leather when drawn, so it does not show outside. No hands are drawn, and undoing the laces or buckle is not shown.
+- While a shoe goes on or comes off, the foot and shoe shapes overlap by up to about 1.2 cm (about 1.5 cm for low booties). The skin is pressed to the inside of the leather when drawn, so it does not show outside. No hands are drawn, and undoing the laces or buckle is not shown.
 - In close-ups of an empty ankle boot from above, a few stray pixels can remain deep inside.
-- While walking, the toes can sink up to about 5 mm into the insole for a moment. Skin is drawn no lower than the insole, so it never shows outside the shoe.
+- While walking, the toes can sink up to about 4 mm into the insole for a moment. Skin is drawn no lower than the insole, so it never shows outside the shoe.
 - The two strands of a double chain do not collide with each other.
 - Sinking into the floor stands in for tissue compression and reaches 1 cm in strong motions.
 - Skeleton, tendon and load models are visual approximations with no medical accuracy.

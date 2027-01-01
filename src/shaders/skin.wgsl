@@ -134,8 +134,8 @@ fn skinSurface(f: u32, P: FootPose, s: SkinInfo, nf: vec3f, px: f32, press: f32)
     // 部位の向きに合わせて細胞を引き伸ばす
     let sc = vec3f(17.0, 15.0, 13.0);
     let g = furrow(p * sc + vnoised(p * 6.0).w * 0.35);
-    let amp = 0.0021 * C.x * mix(fine, 0.5, sole * 0.5) * f1;
-    grad += g.xyz * sc * amp; cav += (1.0 - g.w) * f1 * C.x * mix(1.0, 0.4, sole);
+    let amp = 0.0013 * C.x * mix(fine, 0.5, sole * 0.5) * f1;
+    grad += g.xyz * sc * amp; cav += 0.5 * (1.0 - g.w) * f1 * C.x * mix(1.0, 0.4, sole);
     let f2 = ramp(0.016, 0.005, px);
     if (f2 > 0.0) {
       let g2 = furrow(p * 41.0 + 7.7);

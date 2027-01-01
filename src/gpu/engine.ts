@@ -123,6 +123,7 @@ export class Engine {
   private jewelKey = '';
   private dirty = true;
   private travel = 0;
+  private toeOut = 1;
   private coarseShape = false;
   rw = 1; rh = 1;
   constructor(readonly canvas: HTMLCanvasElement) {}
@@ -219,7 +220,7 @@ export class Engine {
       frame: mk(FrameLayout.size, U), shape: mk(ShapeLayout.size, U), look: mk(LookLayout.size, U),
       tab: mk(TABLE_FLOATS * 4, S), pose: mk(POSE_FLOATS * 8, S), posePrev: mk(POSE_FLOATS * 8, S), poseCloth: mk(POSE_FLOATS * 8, S),
       bricks: mk(4 * 160000, S), args: mk(16, S), ind: mk(16, GPUBufferUsage.INDIRECT),
-      skel: mk(SKEL_VEC4 * 16, S), bodies: mk(54 * 64, S), diag: mk(256, S),
+      skel: mk(SKEL_VEC4 * 16, S), bodies: mk(66 * 64, S), diag: mk(256, S),
       soft0: mk(SOFT_NODES * 16, S), soft1: mk(SOFT_NODES * 16, S), softV: mk(SOFT_NODES * 16, S), softT: mk(SOFT_NODES * 16, S), disp: mk(SOFT_NODES * 16, S),
       cloth0: mk(CLOTH_NODES * 16, S), cloth1: mk(CLOTH_NODES * 16, S), restC: mk(CLOTH_NODES * 16, S), cloth: mk(CLOTH_NODES * 16, S), clothK: mk(CLOTH_NODES * 32, S),
       poseShoe: mk(POSE_FLOATS * 8, S), shoeP: mk(128, S), shoePrev: mk(128, S), shoeV: mk(64, S), jewel: mk(442 * 16, S), jv: mk(390 * 16, S), jc: mk(390 * 16, S), rl0: mk(16, U), rl1: mk(16, U), rl2: mk(16, U), rl3: mk(16, U), sl0: mk(16, U), sl1: mk(16, U), sl2: mk(16, U), sl3: mk(16, U),
@@ -394,7 +395,7 @@ export class Engine {
     f.set('res', [w, h, 1 / w, 1 / h]);
     const n = converge ? this.accum + 1 : (i % (this.hw > w * 1.1 ? 32 : 16)) + 1;
     // 歩行中は足と床を進行方向と逆へ送り、照明とカメラを足に留める
-    const travel = this.physics.travel(s) * this.shape.scale, dz = travel - this.travel; this.travel = travel;
+    const travel = this.physics.travel * this.shape.scale, dz = travel - this.travel; this.travel = travel;
     f.set('jitter', [halton(n, 2) - 0.5, halton(n, 3) - 0.5, opt.steps ? 1 : 0, travel]);
     f.set('misc', [i + this.seedBump, performance.now() / 1000, this.accum, converge ? 1 : opt.steps ? 10 : this.lookAge < 12 ? 4 : 48]);
     // 画面中央の深度に合わせるオートフォーカス(手動値があれば優先)
@@ -402,11 +403,12 @@ export class Engine {
     const lens = s.photo.fstop >= 21 ? 0 : Math.min(6.5, 2.4 / (2 * tanH)) / (2 * s.photo.fstop) * Math.min(1, focus / 45);
     f.set('lens', [lens, focus, converge ? 1 : 0, dz]);
     const st = s.stance, sc = this.shape.scale;
-    const walking = s.motion.mode === 'walk';
-    const yaw = walking ? 0 : (st.yaw * Math.PI) / 180;
+    // 歩くときは足先を進行方向へ揃える。切り替えで向きが飛ばないよう、少しずつ寄せる
+    this.toeOut += ((s.motion.mode === 'walk' ? 0.25 : 1) - this.toeOut) * (opt.steps ? 1 - Math.exp(-opt.steps / 14) : converge || !this.frameIndex ? 1 : 0);
+    const yaw = (st.yaw * Math.PI * this.toeOut) / 180;
 
-    f.set('foot', [-st.gap / 2, st.stagger - travel, -yaw, 1], 0); f.set('foot', [st.gap / 2, -st.stagger - travel, yaw, -1], 1);
-    this.footFrame = [[-st.gap / 2, st.stagger - travel, -yaw, 1, sc], [st.gap / 2, -st.stagger - travel, yaw, -1, sc * (1 + s.anatomy.asymmetry * 0.02)]];
+    f.set('foot', [-st.gap / 2, st.stagger, -yaw, 1], 0); f.set('foot', [st.gap / 2, -st.stagger, yaw, -1], 1);
+    this.footFrame = [[-st.gap / 2, st.stagger, -yaw, 1, sc], [st.gap / 2, -st.stagger, yaw, -1, sc * (1 + s.anatomy.asymmetry * 0.02)]];
     f.set('footS', [sc, 0, 0, 0], 0); f.set('footS', [sc * (1 + s.anatomy.asymmetry * 0.02), 0, 0, 0], 1);
     d.queue.writeBuffer(this.buf.frame!, 0, f.data);
 

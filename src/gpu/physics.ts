@@ -6,7 +6,7 @@ import { shoeGeometry } from '../core/look.ts';
 import { MOTION, type State } from '../core/state.ts';
 
 export const MotionLayout = new StructLayout('Motion', {
-  mode: 'f32', time: 'f32', amount: 'f32', speed: 'f32', dt: 'f32', substeps: 'f32', gravity: 'f32', load: 'f32',
+  mode: 'f32', time: 'f32', amount: 'f32', gait: 'f32', dt: 'f32', substeps: 'f32', gravity: 'f32', load: 'f32',
   muscle: 'f32', damping: 'f32', friction: 'f32', tissue: 'f32',
   man: 'vec4f', man2: 'vec4f', grab: 'vec4f', grabF: 'vec4f', shoe: ['vec4f', 2],
 });
@@ -22,8 +22,16 @@ export interface FootDiag { jointError: number; penetration: number; speed: numb
 /** 固定時間刻みの GPU 物理。CPU は目標の種類と時刻だけを渡し、骨の状態には触れない。 */
 /** 靴の着脱に掛ける時間(秒) */
 export const DON_TIME = 3.4;
+/** 歩行の周期(秒)・1周期で進む距離(cm)・歩き始めに掛ける時間(秒)。周期と距離は physics.wgsl と同じ値 */
+const GAIT = { period: 1.2, stride: 62, ramp: 1.1 };
 export class Physics {
+  /** 動作の位相(秒)。速さを掛けて積み上げるので、途中で速さを変えても姿勢が飛ばない */
   time = 0;
+  /** 歩き始めてからの度合い 0〜1 と、床の速さ・進んだ距離(足の座標, cm) */
+  gait = 0;
+  private belt = 0;
+  private travelled = 0;
+  private mode = '';
   /** 靴の装着率 (右, 左)。1 = 装着、0 = 脱いだ状態 */
   don: [number, number] = [1, 1];
   /** 木型を取るための静定中 */
@@ -46,21 +54,35 @@ export class Physics {
     this.uni = Array.from({ length: MAX_STEPS }, () => device.createBuffer({ size: MotionLayout.size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
   }
   /** 歩行で進んだ距離(cm)。描画側はこの分だけ床を後ろへ送る */
-  travel(s: State) { return s.motion.mode === 'walk' ? ((this.time * s.motion.speed) / 1.25 - 0.35) * 34 * s.motion.amount : 0; }
-  reset() { this.resetPending = true; this.clothInit = true; this.jewelInit = true; }
+  get travel() { return this.travelled; }
+  reset() { this.resetPending = true; this.clothInit = true; this.jewelInit = true; this.gait = 0; this.belt = 0; }
+
+  private get smoothGait() { return this.gait * this.gait * (3 - 2 * this.gait); }
+  /** 位相と、歩行で流れる床を進める */
+  private advance(s: State, dt: number) {
+    const m = s.motion, walk = m.mode === 'walk';
+    if (m.mode !== this.mode) { this.mode = m.mode; this.time = 0; if (walk) this.gait = 0; }
+    this.gait = walk ? Math.min(1, this.gait + dt / GAIT.ramp) : 0;
+    const g = this.smoothGait, rate = m.speed * (walk ? 0.6 + 0.4 * g : 1);
+    this.time += dt * rate;
+    // 立ち止まるときは、足のつなぎに合わせて床もなめらかに止める
+    this.belt = walk ? (GAIT.stride * m.amount * g * rate) / GAIT.period : this.belt * Math.exp(-dt / 0.12);
+    if (this.belt < 0.01) this.belt = 0;
+    this.travelled += this.belt * dt;
+  }
 
   encode(enc: GPUCommandEncoder, s: State, steps: number, timer?: GpuTimer) {
     const p = s.physics, m = s.motion;
     // 前の靴の位置が、初期化直後の接地計算へ混ざらないようにする
     if (this.resetPending) this.device.queue.writeBuffer(this.buf.shoeP!, 0, Float32Array.from({ length: 32 }, (_, i) => (i % 16 === 3 ? 1 : 0)));
     for (let k = 0; k < Math.min(steps, MAX_STEPS); k++) {
-      this.time += DT * m.timeScale;
+      const dt = DT * m.timeScale; if (!this.fitting) this.advance(s, dt);
       const w = MotionLayout.writer();
       const put = (key: Parameters<typeof w.set>[0], v: number | number[], i = 0) => w.set(key, v, i);
-      put('mode', MOTION.indexOf(m.mode)); put('time', this.time); put('amount', m.amount); put('speed', m.speed);
-      put('dt', DT * m.timeScale); put('substeps', p.substeps + 4); put('gravity', p.gravity); put('load', p.load);
+      put('mode', MOTION.indexOf(m.mode)); put('time', this.time); put('amount', m.amount); put('gait', this.smoothGait);
+      put('dt', dt); put('substeps', p.substeps + 4); put('gravity', p.gravity); put('load', p.load);
       put('muscle', p.muscle); put('damping', p.damping); put('friction', p.friction); put('tissue', p.tissue);
-      put('man', [m.ankle, m.toeFlex, m.toeSpread, m.heel]); put('man2', [m.shift, this.resetPending ? 1 : 0, this.fitting ? 1 : 0, 0]);
+      put('man', [m.ankle, m.toeFlex, m.toeSpread, m.heel]); put('man2', [m.shift, this.resetPending ? 1 : 0, this.fitting ? 1 : 0, this.fitting ? 0 : this.belt]);
       put('grab', this.grab ? [...this.grab.p, this.grab.foot] : [0, 0, 0, -1]);
       put('grabF', this.grab ? [...this.grab.f, 0] : [0, 0, 0, 0]);
       s.shoe.forEach((x, f) => {

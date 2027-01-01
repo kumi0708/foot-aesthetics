@@ -38,7 +38,7 @@ export const HEEL_RANGE: Record<Shoe['type'], [number, number]> = {
 export function shoeGeometry(s: Shoe): { heel: number; platform: number } {
   const [lo, hi] = HEEL_RANGE[s.type];
   const heel = Math.min(hi, Math.max(lo, s.heel));
-  const platform = { none: 0, stiletto: 0.4, pumps: 0.45, heelSandal: 0.45, openToe: 0.5, ballet: 0.4, sneaker: 1.4, bootie: 0.7, wedge: 1.4, clearHeel: 1.0, flatSandal: 0.8 }[s.type];
+  const platform = { none: 0, stiletto: 0.4, pumps: 0.45, heelSandal: 0.45, openToe: 0.5, ballet: 0.4, sneaker: 1.0, bootie: 0.7, wedge: 1.4, clearHeel: 1.0, flatSandal: 0.8 }[s.type];
   return { heel, platform };
 }
 

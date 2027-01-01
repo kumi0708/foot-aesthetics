@@ -33,7 +33,7 @@ fn nailSurface(f: u32, h: NailHit, n: vec3f, v: vec3f, px: f32) -> NailSurf {
   o.dn = vec3f(-ridge.x * 0.012, 0.0, 0.0);
   let finish = u32(B.x);     // 0 未塗装 1 クリア 2 グロス 3 マット 4 ジェル 5 パール 6 メタリック 7 ラメ 8 フレンチ
   if (finish == 0u) { return o; }
-  let edge = ramp(-0.012, -0.05, h.e);           // 甘皮際に残る塗り残し
+  let edge = ramp(0.0, -0.014, h.e);           // 甘皮際に残るごく細い塗り残し
   let thick = B.w;
   var col = A.rgb; var a = A.a;
   // --- 数式による柄 ---

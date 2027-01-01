@@ -10,6 +10,8 @@ test('分けて描いても、途中で中断しても、一度に描いた静�
   await g.shot(setup);
   const r = await g.page.evaluate(async () => {
     const { engine } = (globalThis as any).__fa, s = (globalThis as any).__state, q = engine.device.queue;
+    // 専用シェーダーは裏で用意され、途中で切り替わると丸めの差が出る。そろうまで待ってから比べる
+    await engine.warm(s); while ([...engine.variants.values()].some((v) => !v)) await new Promise((ok) => setTimeout(ok, 50));
     const parts = () => new Promise((ok) => engine.frameInParts(s, {}, ok));
     // 同じ乱数の並びから8枚を積み上げ、画面の画素を読む
     const draw = async (one: () => Promise<unknown> | unknown) => {

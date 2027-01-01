@@ -28,7 +28,9 @@ export async function open(size = 256) {
     red: (o: object) => b.page.evaluate(async (x) => {
       const url = await (globalThis as any).__fa.capture(x); const im = new Image(); im.src = url; await im.decode();
       const c = new OffscreenCanvas(im.width, im.height).getContext('2d')!; c.drawImage(im, 0, 0); const p = c.getImageData(0, 0, im.width, im.height).data; let n = 0;
-      for (let i = 0; i < p.length * 0.66; i += 4) if (p[i]! > 70 && p[i]! > p[i + 1]! * 2) n++;
+      // 革と肌の境目は1画素幅の線として同じ色になる。上下左右も赤い画素だけを、斑点として数える
+      const hit = (i: number) => p[i]! > 70 && p[i]! > p[i + 1]! * 2, w = im.width * 4;
+      for (let i = w; i < p.length * 0.66; i += 4) if (hit(i) && hit(i - 4) && hit(i + 4) && hit(i - w) && hit(i + w)) n++;
       return n / (p.length / 4);
     }, o) as Promise<number>,
   };

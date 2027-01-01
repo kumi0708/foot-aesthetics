@@ -153,7 +153,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
       tanW = dirFromFoot(bf, tu); best = tc * s;
     }
   }
-  pp.z += frame.lens.w;
+  if (id == 1u) { pp.z += frame.lens.w; }   // 歩行中に流れるのは床だけ
   let c1 = frame.prevViewProj * vec4f(pp, 1.0);
   let uv1 = (c1.xy / c1.w) * vec2f(0.5, -0.5) + 0.5;
   let c0 = frame.viewProj * vec4f(ray.o + ray.d * best0, 1.0);

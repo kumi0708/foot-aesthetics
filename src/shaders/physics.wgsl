@@ -20,69 +20,133 @@ struct Goal { piv: f32,
 @bind var<storage, read> tab: array<f32>;
 @bind var<storage, read> disp: array<vec4f>;
 @bind var<storage, read> skel: array<vec4f>;
-@bind var<storage, read_write> bodies: array<Body, 54>;
+@bind var<storage, read_write> bodies: array<Body, 66>;   // 骨 27×2、目標のつなぎ 6×2
 @bind var<storage, read> shoeP: array<ShoePose, 2>;
 @bind var<storage, read_write> pose: array<FootPose, 2>;
 @bind var<storage, read_write> diag: array<vec4f>;
 
 var<workgroup> B: array<Body, 27>;
+var<private> GS: array<Body, 6>;
+const GAIT_T = 1.2;      // 歩行の1周期(秒)。physics.ts の GAIT と同じ値
+const STRIDE = 62.0;     // 1周期で進む距離(cm)
 
 fn ease(x: f32) -> f32 { let t = sat(x); return t * t * t * (t * (6.0 * t - 15.0) + 10.0); }
 fn wave(x: f32) -> f32 { return 0.5 - 0.5 * cos(x * TAU); }
 
-// 動作ごとの目標。左右は位相差で交互に動かす
+// 区間 [a, b] で 0 → 1 へ、始まりと終わりの速さと加速度が 0 になるように進む
+fn seg(t: f32, a: f32, b: f32) -> f32 { return ease((t - a) / (b - a)); }
+// 周期の中の10点を滑らかにつなぐ(角度は度)
+fn gait(k: array<f32, 10>, ph: f32) -> f32 {
+  var t = k; let x = fract(ph) * 10.0; let i = i32(floor(x)); let u = x - f32(i);
+  let a = t[(i + 9) % 10]; let b = t[i % 10]; let c = t[(i + 1) % 10]; let d = t[(i + 2) % 10];
+  return 0.5 * (2.0 * b + (c - a) * u + (2.0 * a - 5.0 * b + 4.0 * c - d) * u * u + (3.0 * b - a - 3.0 * c + d) * u * u * u);
+}
+// 趾先が床をこすらないために必要な、母趾球の高さ
+fn toeClear(tilt: f32, m: f32) -> f32 { return 5.4 * sin(clamp(tilt - m, 0.0, 1.5)); }
+
+// 動作ごとの目標。時刻は CPU が速さを掛けて積み上げた位相(秒)で、動作を選んだ時に 0 から始まる
 fn goalFor(f: u32) -> Goal {
   var g: Goal;
-  let t = mo.time * mo.speed; let a = mo.amount; let mode = u32(mo.mode);
-  let s0 = f32(f);
-  g.load = 1.0; g.piv = -1.0;
-  if (mode == 1u) { g.ankle = 58.0 * DEG * a; }
-  else if (mode == 2u) { g.ankle = 52.0 * DEG * a * ease(wave(t * 0.22) * 1.05); }
+  let t = mo.time; let a = mo.amount; let mode = u32(mo.mode);
+  let s0 = f32(f); let mir = select(1.0, -1.0, f == 1u);   // 左足は鏡像なので、世界の左右を足の内外へ直す
+  g.load = 1.0; g.piv = 1.0;
+  if (mode == 1u) { g.ankle = 58.0 * DEG * a; g.inv = 0.05 * a; }
+  else if (mode == 2u) {
+    // 重心を前へ移してから上がり、上で保ち、上がる時よりゆっくり降ろす。左右はわずかにずれる
+    let c = fract((t - 0.05 * s0) / 4.6) * 4.6; let up = seg(c, 0.35, 1.55) - seg(c, 2.25, 4.0);
+    let lean = seg(c, 0.0, 0.6) - seg(c, 3.2, 4.4);
+    g.ankle = 50.0 * DEG * a * up * (1.0 - 0.03 * s0); g.pitch = 0.045 * a * lean; g.inv = 0.07 * a * up;
+    for (var i = 0; i < 5; i++) { g.pip[i] = -0.10 * a * up; }
+  }
   else if (mode == 3u) {
-    let on = select(0.0, 1.0, f == 0u);
-    let p = t * 0.32 * TAU; g.lift = 7.5 * on; g.load = 1.0 - on;
-    g.ankle = (0.30 + 0.42 * cos(p)) * a * on; g.inv = 0.36 * sin(p) * a * on; g.leg.z = 3.0 * on;
+    // 片足を浮かせて足首を回す。趾は力を抜き、底屈に少し遅れて付いてくる
+    if (f == 0u) {
+      let on = seg(t, 0.0, 1.2); let p = (t - 0.6) * 0.27 * TAU;
+      g.lift = 6.5 * on; g.load = 1.0 - seg(t, 0.0, 0.5); g.piv = 1.0 - on; g.leg.z = 5.0 * on; g.pitch = -0.20 * on;
+      g.ankle = on * (0.34 + 0.40 * a * cos(p)); g.inv = on * 0.30 * a * sin(p);
+      for (var i = 0; i < 5; i++) { let q = cos(p - 0.5 - 0.05 * f32(i)); g.mtp[i] = on * (0.06 - 0.13 * a * q); g.pip[i] = -on * 0.06 * (1.0 + a * q); }
+    } else { g.load = 1.0 + 0.5 * seg(t, 0.0, 0.6); g.leg.x = 0.5 * seg(t, 0.0, 0.8); }
   } else if (mode == 4u) {
+    // 5本がほぼ揃って床をつかみ、ほどけてから軽く反って戻る。小趾側がわずかに先に動く
     for (var i = 0; i < 5; i++) {
-      let w = ease(wave(t * 0.3 - f32(i) * 0.035 - s0 * 0.5) * 1.1);
-      g.mtp[i] = (0.42 * (1.0 - w) - 0.1 * w) * a; g.pip[i] = -0.95 * w * a;
+      let c = fract((t - 0.045 * f32(4 - i) - 0.06 * s0) / 4.2 + 0.02) * 4.2;
+      let w = seg(c, 0.3, 1.25) - seg(c, 1.75, 2.65); let r = seg(c, 2.35, 3.0) - seg(c, 3.2, 4.0);
+      let k = select(1.0, 0.72, i == 0);
+      g.mtp[i] = (0.24 * w + 0.20 * r) * a; g.pip[i] = (-1.0 * k * w + 0.05 * r) * a;
     }
-  } else if (mode == 5u) { g.spread = ease(wave(t * 0.28 - s0 * 0.12)) * a; for (var i = 0; i < 5; i++) { g.mtp[i] = 0.22 * g.spread; } }
+  } else if (mode == 5u) {
+    // 母趾と小趾から開き、少し保って、力を抜いて戻す
+    let c = fract((t - 0.05 * s0) / 4.0) * 4.0; g.spread = (seg(c, 0.2, 1.2) - seg(c, 2.0, 3.4)) * a;
+    for (var i = 0; i < 5; i++) { g.mtp[i] = 0.13 * g.spread; g.pip[i] = 0.06 * g.spread; }
+  }
   else if (mode == 6u) {
-    // 歩行: 立脚期(踵接地→全足接地→蹴り出し)と遊脚期。立脚中の足は床に対して止まる
-    let T = 1.25; let stride = 34.0 * a; let ph = fract(t / T + 0.5 * s0); let cyc = floor(t / T + 0.5 * s0);
-    let st = 0.60; let x0 = (cyc - 0.5 * s0) * stride;
-    if (ph < st) {
-      let u = ph / st; g.leg.z = x0;
-      g.pitch = mix(-0.20, 0.30, u) * a;
-      g.ankle = mix(mix(0.02, 0.10, ease(u * 5.0)), -0.10, ease((u - 0.2) / 0.5)) * a + 0.85 * a * ease((u - 0.66) / 0.40);
-      g.load = 1.15 - 0.5 * ease((u - 0.8) / 0.2);
-      let h = ease(1.0 - u * 6.0); g.ankle -= 0.30 * h * a; 
-    } else {
-      let u = (ph - st) / (1.0 - st); let e = u * u * (3.0 - 2.0 * u);
-      g.leg.z = x0 + stride * e; g.lift = (5.2 * sin(PI * pow(u, 0.75)) + 1.4 * (1.0 - u)) * a; g.load = 0.0;
-      g.piv = 1.0 - ease(u * 2.0);
-      g.pitch = mix(0.30, -0.20, ease(u)) * a; g.ankle = mix(0.80, -0.28, ease(u * 1.35)) * a;
-      for (var i = 0; i < 5; i++) { g.mtp[i] = 0.25 * sin(PI * u) * a; }
+    // 歩行: すねと足底の傾きは、平地歩行の計測で知られる推移に沿わせる(周期の0=踵接地, 0.62=離地)。
+    // 床が後ろへ流れる座標で解くので、立脚中の足は床と同じ速さで下がる
+    let ph = fract(t / GAIT_T + 0.5 * s0 + 0.28); let w = mo.gait; let k = (0.45 + 0.55 * a) * w; let L = STRIDE * a * w;
+    let shin = gait(array<f32, 10>(-15.0, -8.0, -1.0, 6.0, 12.0, 21.0, 36.0, 41.0, 20.0, -7.0), ph) * DEG * k;
+    let tilt = gait(array<f32, 10>(-17.0, -2.0, 0.0, 0.0, 2.0, 15.0, 45.0, 55.0, 25.0, -8.0), ph) * DEG * k;
+    g.pitch = shin; g.ankle = tilt - shin;
+    let st = 0.62; var m = tilt * 0.95;
+    if (ph < st) { g.leg.z = L * (0.30 - ph); }
+    else {
+      let u = (ph - st) / (1.0 - st); let v = -(1.0 - st); let u3 = u * u * u;
+      let h0 = 1.0 - u3 * (10.0 - 15.0 * u + 6.0 * u * u);
+      // 位置と速さを、離地の直前と接地の直後につなぐ
+      g.leg.z = L * ((0.30 - st) * h0 + 0.30 * (1.0 - h0) + v * (u - u3 * (6.0 - 8.0 * u + 3.0 * u * u)) + v * (-u3 * (4.0 - 7.0 * u + 3.0 * u * u)));
+      g.leg.x = -0.5 * w * sin(PI * u) * sin(PI * u);
+      m = mix(m, 0.20 * k, ease(u * 1.6));
+      g.lift = w * (1.5 + 0.9 * a) * sq(4.0 * u * (1.0 - u)) * 0.9 + toeClear(tilt, m);
     }
+    for (var i = 0; i < 5; i++) { g.mtp[i] = m - max(tilt, 0.0) * 0.92; }
+    g.load = mix(1.0, gait(array<f32, 10>(0.35, 1.1, 1.05, 0.9, 1.0, 1.15, 0.35, 0.0, 0.0, 0.0), ph), w);
+    g.inv = gait(array<f32, 10>(3.0, -2.5, -3.0, -2.0, 0.0, 3.0, 5.0, 3.0, 2.0, 3.0), ph) * DEG * k;
+    g.roll = 0.03 * w * cos((ph - 0.31) * TAU);
   } else if (mode == 7u) {
-    let w = sin(t * 0.22 * TAU) * a; let side = select(-1.0, 1.0, f == 1u);
-    g.load = 1.0 + 0.85 * w * side; g.leg.x = 1.5 * w * side * select(1.0, -1.0, f == 1u) * side; g.roll = 0.07 * w;
-    let up = ease((-w * side - 0.25) / 0.75); g.ankle = 0.62 * up;
+    // 重心の移動: 体は左右の同じ側へ傾き、荷重の抜けた足は踵が浮く
+    let w = sin(t * 0.2 * TAU) * a; let x = w * mir;   // x > 0 で体が内側へ寄り、この足の荷重が抜ける
+    g.load = 1.0 - 0.8 * x; g.leg.x = 0.7 * x; g.roll = -0.055 * x; g.inv = -0.04 * x;
+    let up = ease((x - 0.15) / 0.85); g.ankle = 0.42 * up; g.pitch = 0.06 * up;
   } else if (mode == 8u) {
-    // バレエを参考にした、ゆっくりしたつま先の伸展
-    let c = t * 0.085 + 0.5 * s0; let w = ease(sat(sin(c * TAU) * 1.7)); let u = w * a;
-    g.lift = 5.0 * u; g.load = 1.0 - ease(w * 4.0); g.leg.z = 6.0 * u; g.leg.x = -1.2 * u; g.pitch = -0.32 * u;
-    g.ankle = 0.95 * u; g.inv = -0.06 * u;
-    for (var i = 0; i < 5; i++) { g.mtp[i] = mix(0.0, -0.34, ease(w * 1.6 - 0.5)) * u; g.pip[i] = -0.12 * u; }
-    let o = ease(sat(-sin(c * TAU) * 1.7)); g.ankle += 0.30 * o * a;
+    // バレエのタンデュ: 踵から母趾球へ床を押して前へ滑らせ、甲と趾を伸ばし、同じ道を戻る。左右交互
+    let c = fract(t / 13.0 + 0.5 * s0) * 13.0;
+    let demi = seg(c, 0.3, 1.7) - seg(c, 4.9, 6.4); let ext = seg(c, 1.1, 2.7) - seg(c, 3.9, 5.5);
+    g.pitch = -0.34 * ext * a; let tilt = (0.62 * demi + 0.22 * ext) * a; g.ankle = tilt - g.pitch;
+    let m = mix(tilt * 0.95, -0.26 * a, seg(ext, 0.35, 1.0)); g.leg.z = 8.5 * ext * a; g.leg.x = 0.8 * ext * a; g.inv = -0.05 * ext * a;
+    g.lift = toeClear(tilt, m) * 0.97 + 0.5 * ext * a; g.load = 1.0 - seg(c, 0.5, 1.5) + seg(c, 5.3, 6.4);
+    for (var i = 0; i < 5; i++) { g.mtp[i] = m - tilt * 0.92; g.pip[i] = -0.10 * ext * a; }
   } else if (mode == 9u) {
-    g.ankle = mo.man.x + mo.man.w * 0.95; g.spread = mo.man.z; g.leg.x = mo.man2.x * 1.5 * select(1.0, -1.0, f == 1u);
-    g.load = 1.0 + 0.7 * mo.man2.x * select(1.0, -1.0, f == 1u);
-    if (mo.man.x < -0.02) { g.lift = 0.0; }
+    g.ankle = mo.man.x + mo.man.w * 0.95; g.spread = mo.man.z; g.leg.x = mo.man2.x * 1.5 * mir;
+    g.load = 1.0 + 0.7 * mo.man2.x * mir;
     for (var i = 0; i < 5; i++) { g.mtp[i] = max(-mo.man.y, 0.0) * 0.6 - max(mo.man.y, 0.0) * 0.15; g.pip[i] = -max(mo.man.y, 0.0); }
   }
   return g;
+}
+
+// 目標が不連続に変わったら(動作の切り替えなど)、その差を覚えて時間とともに減らし、姿勢を途切れさせない。
+// bodies の末尾に、足ごとに6つ: p = 直前の目標, q = その変化, v = 残っている差, w = 差の速さ
+const SWITCH_HL = 0.17;   // 差が半分になる時間(秒)
+fn packGoal(g: Goal) -> array<vec4f, 6> {
+  return array<vec4f, 6>(vec4f(g.leg, g.lift), vec4f(g.pitch, g.roll, g.ankle, g.inv), vec4f(g.load, g.spread, g.piv, 0.0),
+    vec4f(g.mtp[0], g.mtp[1], g.mtp[2], g.mtp[3]), vec4f(g.mtp[4], g.pip[0], g.pip[1], g.pip[2]), vec4f(g.pip[3], g.pip[4], 0.0, 0.0));
+}
+fn unpackGoal(v: array<vec4f, 6>) -> Goal {
+  var g: Goal; g.leg = v[0].xyz; g.lift = v[0].w; g.pitch = v[1].x; g.roll = v[1].y; g.ankle = v[1].z; g.inv = v[1].w;
+  g.load = max(v[2].x, 0.0); g.spread = v[2].y; g.piv = sat(v[2].z);
+  g.mtp = array<f32, 5>(v[3].x, v[3].y, v[3].z, v[3].w, v[4].x); g.pip = array<f32, 5>(v[4].y, v[4].z, v[4].w, v[5].x, v[5].y);
+  return g;
+}
+fn blendGoal(f: u32, raw: Goal, keep: bool) -> Goal {
+  let r = packGoal(raw); var o = r; let y = 1.3862944 / SWITCH_HL; let e = exp(-y * mo.dt); let old = mo.man2.y < 0.5;
+  for (var i = 0u; i < 6u; i++) {
+    var S = bodies[2u * NB + f * 6u + i]; let lim = select(vec4f(0.08), select(vec4f(0.6), vec4f(0.15), i == 2u), i == 0u || i == 2u);
+    if (!old) { S = Body(r[i], vec4f(0.0), vec4f(0.0), vec4f(0.0)); }
+    let jump = abs(r[i] - S.p - S.q) > lim;
+    var x = select(S.v, S.v + S.p - r[i], jump); var v = select(S.w, S.w + S.q / mo.dt, jump);
+    let j = v + x * y; x = e * (x + j * mo.dt); v = e * (v - j * y * mo.dt);
+    o[i] = r[i] + x;
+    if (keep) { GS[i] = Body(r[i], select(r[i] - S.p, vec4f(0.0), jump), x, v); }
+  }
+  return unpackGoal(o);
 }
 
 // 靴を脱ぐ足の軌道。前足部を基準にした (踵の上がり, 趾先の下がり, 高さ, 前後) を、等間隔の通過点で表す。
@@ -148,7 +212,7 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) k: u
   let nj = u32(skel[0].y); let nc = u32(skel[0].z); let nk = u32(skel[0].w);
   let bo = 4u; let jo = bo + NB; let co = jo + NJ * 2u; let ko = co + NC * 2u;
   let ankleC = skel[1].xyz;
-  var g = goalFor(f);
+  let fit = mo.man2.z > 0.5; var g = goalFor(f); if (!fit) { g = blendGoal(f, g, k == 0u); }
   let sh = mo.shoe[f];
   // 靴を履いている間は、中底の傾斜に合わせて足関節の目標を底屈側へずらす
   let heelA = select(0.0, asin(sat(sh.x / 13.4)), sh.w > 0.5);
@@ -169,8 +233,11 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) k: u
     g.ankle = tilt; g.load *= max(1.0 - ease(u / 0.05), ease((u - 0.95) / 0.05));
   }
   // 前足部を支点にした踵上げの割合。蹴り出しから遊脚へは連続的に移す
-  let piv = select(step(0.05, g.load), g.piv, g.piv >= 0.0); let flatA = select(0.0, heelA, sh.w > 0.5) * worn;
-  let toeUp = select(mix(flatA, max(g.ankle, 0.0), piv), tilt, doff);
+  // 足底の傾き = すねの傾き + 足関節の角度。踵が上がる向きが正
+  let flatA = select(0.0, heelA, sh.w > 0.5) * worn; let sole = g.ankle + g.pitch;
+  let toeUp = select(mix(flatA, max(sole, flatA), g.piv), tilt, doff);
+  // つま先が上がる向きの傾きは、踵の接地点を支点にする
+  let heelTip = select(min(sole - flatA, 0.0) * g.piv, 0.0, doff);
 
   if (k < NB) {
     B[k] = bodies[f * NB + k];
@@ -184,7 +251,8 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) k: u
   // 脛骨の目標: 前足部を支点に踵が上がった分だけ、足関節の位置を運ぶ
   let ball = vec3f(0.0, 1.0, 16.4);
   let qf = qaxis(vec3f(1.0, 0.0, 0.0), toeUp);
-  let ankleGoal = ball + qrot(qf, ankleC - ball) + g.leg + vec3f(0.0, g.lift + sh.y * step(0.5, sh.w) * worn, 0.0);
+  let flatC = ball + qrot(qf, ankleC - ball); let heelP = vec3f(flatC.x, 0.0, flatC.z - 2.6);
+  let ankleGoal = heelP + qrot(qaxis(vec3f(1.0, 0.0, 0.0), heelTip), flatC - heelP) + g.leg + vec3f(0.0, g.lift + sh.y * step(0.5, sh.w) * worn, 0.0);
   let qLeg = qmul(qaxis(vec3f(1.0, 0.0, 0.0), g.pitch), qaxis(vec3f(0.0, 0.0, 1.0), g.roll));
   let legGoal = ankleGoal + qrot(qLeg, skel[bo].xyz - ankleC);
 
@@ -293,7 +361,7 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) k: u
             B[b].p += vec4f(n * l * B[b].p.w, 0.0); applyRot(b, cn * l * B[b].w.w);
             press = l * ih2; if (s == ns - 1u) { maxPen = max(maxPen, dep); }
             let xo = P0[b] + qrot(Q0[b], cr); let r1 = qrot(B[b].q, cr);
-            var dt = B[b].p.xyz + r1 - xo; dt.y = 0.0;
+            var dt = B[b].p.xyz + r1 - xo; dt.y = 0.0; dt.z += mo.man2.w * h;   // 歩行中は床が後ろへ流れる
             let dl = length(dt);
             if (dl > 1e-7) {
               let nt = dt / dl; let ct = cross(r1, nt); let wt = B[b].p.w + B[b].w.w * dot(ct, ct);
@@ -315,7 +383,9 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) k: u
     }
     workgroupBarrier();
   }
+  storageBarrier();
   if (k < NB) { bodies[f * NB + k] = B[k]; }
+  if (k == 0u && !fit) { for (var i = 0u; i < 6u; i++) { bodies[2u * NB + f * 6u + i] = GS[i]; } }
   PN[k] = press; TN[k] = vec4f(ten, angErr); MP[k] = maxPen;
   workgroupBarrier();
   if (k != 0u) { return; }

@@ -9,18 +9,19 @@ fn uni(a: ShoeD, d: f32, reg: f32) -> ShoeD { if (d < a.d) { return ShoeD(d, a.l
 fn topline(kind: u32, p: vec3f, I: f32, zh: f32, H: f32) -> f32 {
   let h = p.y - I; let x = p.x - 0.35;
   if (kind == 7u) { return h - 11.2 - 0.5 * sin(p.z * 0.5); }                             // ショートブーツ
-  if (kind == 6u) { return smin(h - 6.4 - 0.10 * abs(p.z - 5.0) * step(p.z, 5.0), 11.5 - p.z + 0.0 * x, 1.6); }   // スニーカー
-  var vz = 17.4; var back = 5.1; var side = 2.7;
-  if (kind == 5u) { vz = 18.2; back = 4.4; side = 2.2; }
-  if (kind == 1u) { vz = 17.7; side = 2.4; }
+  if (kind == 6u) { return smin(h - 6.4 - 0.10 * abs(p.z - 5.0) * step(p.z, 5.0), 12.3 - p.z, 1.6); }   // スニーカー
+  var vz = 18.3; var back = 5.0; var side = 2.5;
+  back -= 1.0 * ramp(9.5, 12.0, H);   // 足が立つ高いヒールでは、踵の革を低くして足の出入りを妨げない
+  if (kind == 5u) { vz = 18.6; back = 4.4; side = 2.2; }
+  if (kind == 1u) { vz = 18.6; side = 2.3; }
   let t = sat((p.z - zh) / (vz - zh));
-  let T = mix(back, side, ramp(0.0, 0.55, t)) + 0.35 * ramp(0.7, 1.0, t);
-  let throat = vz - 0.13 * x * x;
+  let T = mix(back, side, ramp(0.0, 0.55, t)) + 0.9 * ramp(0.4, 0.95, t);
+  let throat = vz + 0.2 - 0.115 * x * x;   // 横の革の高さをほぼ保ったまま、前端を丸い U 字で閉じる
   // 平面で見た開口。甲の低い足でも左右の革が甲の上で閉じない
   let zc = 0.5 * (vz + zh - 1.4); let u = vec2f(x / 2.35, (p.z - zc) / (vz - zc));
-  let hole = (1.0 - pow(pow(abs(u.x), 2.6) + pow(abs(u.y), 2.6), 1.0 / 2.6)) * 2.35;
+  let hole = (1.0 - pow(pow(abs(u.x), 2.2) + pow(abs(u.y), 2.2), 1.0 / 2.2)) * 2.35;
   // 土踏まずの壁は内側へくびれて開口の中に入る。甲が高く閉じる心配のない後ろ側では、開口で壁を削らない
-  let d = smax(smin(h - T, throat - p.z, 2.6), smin(hole, h - 1.7 - 5.0 * ramp(15.5, 12.5, p.z), 0.5), 0.5);
+  let d = smax(smin(h - T, throat - p.z, 2.4), smin(hole, h - 1.7 - 5.0 * ramp(15.5, 12.5, p.z), 0.5), 1.1);
   // 10cm を超えるヒールでは、すねが履き口より前へ出る。革が足首を登らないよう高さでも断つ
   if (H < 9.05) { return d; }
   return smax(d, h - mix(7.5, 4.3, ramp(9.0, 11.0, H)) - 8.0 * ramp(vz - 3.0, vz - 7.0, p.z), 0.4);
@@ -61,18 +62,25 @@ fn shoeSDF(f: u32, P: FootPose, p0: vec3f) -> ShoeD {
   let toeU = select(U.y, 0.12 * U.y, kind == 6u || sandal);
   let zt = select(mix(25.3, 27.0, U.y), select(25.7, 25.0, sandal), kind == 6u || sandal) - select(0.0, 0.5, kind == 5u);
   // --- 木型 ---
+  // 踵の革は、丸い踵に沿って下で巻き込ませず、いちばん張り出す高さの輪郭をほぼ垂直に底まで下ろす
+  let rear = ramp(zh + 5.5, zh + 1.5, p.z);
+  if (!sandal && rear > 0.0 && p.y < I + 2.0) {
+    let full = footSDF(f, vec3f(p.x, I + 1.9, p.z)).hull + 0.10 * sq((I + 2.0 - p.y) / 2.0);
+    hull = mix(hull, smin(hull, full, max(0.3 * sat(I + 2.0 - p.y), 0.01)), rear);
+  }
   var last = hull;
   if (!sandal) {
-    let b = toeBox(p, I, zt, toeU, 4.05, select(3.45, 3.9, kind == 6u));
+    let b = toeBox(p, I, zt, toeU, 4.05, select(3.3, 3.75, kind == 6u));
     last = smin(last, b, 1.9);
   }
   // 中底より下には広がらない
   let lastC = smax(last, I - 0.05 - p.y, 0.25);
   var r = ShoeD(1e3, lastC, 0.0, 1e3, 1e3, 1e3); var cut = 1e3; var strap = 1e3;
   // --- 底の平面形: 中底のすぐ上の断面を写す ---
-  let pf = vec3f(p.x, max(I + 0.55, 0.75 + 0.0 * H), p.z);
+  let seat = select(0.0, 1.3 * ramp(zh + 5.5, zh + 1.5, p.z), !sandal);   // 革を下ろした踵の輪郭に底を合わせる
+  let pf = vec3f(p.x, max(I + 0.55 + seat, 0.75), p.z);
   var out = footSDF(f, pf).hull;
-  if (p.y < I + 1.0) {
+  if (p.y < I + select(1.0, 2.6, kind == 6u)) {
     // 底の輪郭も革と同じく均し、骨の出っ張りを写さない
     let o0 = out; out = 0.28 * out + 0.18 * (footSDF(f, pf + vec3f(0.0, 0.0, 0.7)).hull + footSDF(f, pf - vec3f(0.0, 0.0, 0.7)).hull + footSDF(f, pf + vec3f(0.0, 0.0, 1.4)).hull + footSDF(f, pf - vec3f(0.0, 0.0, 1.4)).hull);
     // 踵の丸い後端は均すと縮むため、そのまま使う
@@ -85,11 +93,13 @@ fn shoeSDF(f: u32, P: FootPose, p0: vec3f) -> ShoeD {
     if (kind == 6u) { out = smin(out, length(vec2f(p.x + 0.3, p.z - clamp(p.z, 3.4, 18.0))) - 3.05, 1.6); }
     out = smin(out, toeBox(vec3f(p.x, I, p.z), I, zt, toeU, select(4.05, 4.3, sandal), 3.0), 1.0);
   }
+  // スニーカーの甲革は底の縁まで下ろし、ふまずの脇に隙間を残さない
+  if (kind == 6u) { last = smin(last, max(out + 0.02 + 0.16 * sq(max(p.y - I, 0.0)), p.y - I - 2.4), 0.9); r.last = smax(last, I - 0.05 - p.y, 0.25); }
   var th = select(0.32, 0.5, kind == 10u); var bot = I - th; var ext = 0.10;
-  if (kind == 6u) { bot = 0.55 * sq(sat((p.z - 20.5) / 6.0)) + 0.25 * sq(sat((3.0 - p.z) / 3.0)); ext = 0.42; }
+  if (kind == 6u) { bot = 0.55 * sq(sat((p.z - 20.5) / 6.0)) + 0.25 * sq(sat((3.0 - p.z) / 3.0)); ext = 0.24; }
   if (kind == 8u) { bot = min(0.45 * sq(sat((p.z - 19.0) / 6.0)), I - 0.3); ext = 0.14; }
   if (kind == 5u || kind == 10u) { bot = min(bot, 0.25 * sq(sat((p.z - 19.5) / 6.0))); ext = 0.12; }
-  let slabTop = p.y - (I + select(-0.03, 0.35 + 0.25 * ramp(20.0, 25.0, p.z) + 0.25 * ramp(6.0, 1.0, p.z), kind == 6u && out > -0.25));
+  let slabTop = p.y - (I + select(-0.03, 0.22 + 0.30 * ramp(20.0, 25.0, p.z) + 0.16 * ramp(6.0, 1.0, p.z), kind == 6u && out > -0.25));
   let flare = select(0.0, 0.16 * sat((I - p.y) / 3.0), kind == 8u || kind == 6u);
   let slab = smax(out - ext - flare, max(slabTop * tilt, bot - p.y) * 0.96, 0.10);
   // 足の載る上面は中敷として区別する
@@ -99,20 +109,21 @@ fn shoeSDF(f: u32, P: FootPose, p0: vec3f) -> ShoeD {
     let topY = insoleY(zh + 1.2, H, plat) - 0.15; let h = sat(p.y / topY);
     let block = kind == 2u || kind == 7u || kind == 9u;
     let rt = select(0.42, select(1.55, 1.75, kind == 9u), block) * S.w;
-    let r0 = mix(rt, 2.3, pow(h, select(3.1, 2.2, block)));
+    // 細いヒールは下半分をほぼ同じ太さに保ち、上で踵の幅へ広がる。後ろの線は踵からまっすぐ下ろす
+    let r0 = mix(rt, 2.45, select(0.14 * h + 0.86 * pow(h, 4.6), 0.45 * h + 0.55 * h * h, block));
     let rx = r0; let rz = r0 * select(1.0, 0.92, block);
-    let zb = zh - 2.12 + mix(select(0.85, 0.4, block), 0.0, h);
+    let zb = zh - 2.5 + 0.40 * (1.0 - h);
     let cz = zb + rz;
     let q = vec2f(p.x / rx, (p.z - cz) / rz);
     var ql = length(q);
-    if (block) { ql = pow(pow(abs(q.x), 3.2) + pow(abs(q.y), 3.2), 1.0 / 3.2); }
+    if (block) { let e = mix(3.2, 2.05, ramp(0.2, 1.0, h)); ql = pow(pow(abs(q.x), e) + pow(abs(q.y), e), 1.0 / e); }   // 上ほど丸く、踵の輪郭に合わせる
     // 前面(ふまず側)は平らに落とす
     var hd = (ql - 1.0) * min(rx, rz) * 0.82;
     hd = smax(hd, p.z - (cz + rz * 0.62 + 1.1 * pow(h, 5.0)), 0.25);
     hd = smax(hd, max(p.y - topY - 0.6 * sat((p.z - zh) * 0.0), -p.y) * 0.95, 0.05);
     hd = smax(hd, p.y - (I - 0.16), 0.05);
     // 上端は踵の輪郭からはみ出さない
-    hd = smax(hd, out - 0.08 - 1.2 * ramp(1.0, 0.4, h), 0.35);
+    hd = smax(hd, out - 0.10 - select(1.2 * ramp(0.95, 0.4, h), 1.0 - h, block), 0.25);
     r = uni(r, hd, 3.0);
   }
   // --- 甲革 ---
@@ -165,7 +176,8 @@ fn shoeSDF(f: u32, P: FootPose, p0: vec3f) -> ShoeD {
       strap = min(strap, max(abs(p.z - 11.0 - 0.45 * (p.y - I - 4.5)) - sw * 0.8, p.y - I - 7.5));
       r = uni(r, max(length(vec2f(p.x - 1.42, p.z - 20.4)) - 0.13, max(p.y - I - 2.2, I - 0.1 - p.y)), 4.0);
     } else if (sandal) {
-      let band = abs(p.z - 17.7 + 0.10 * p.x + 0.035 * p.x * p.x) - mix(0.35, 1.05, U.z);
+      // 甲の高い所ほど前へ寄せ、後ろの縁が上で尖らないようにする
+      let band = abs(p.z - 17.5 + 0.10 * p.x + 0.035 * p.x * p.x - 0.42 * (p.y - I - 1.4)) - mix(0.35, 1.05, U.z);
       // 高いヒールでは、すねも同じ前後位置に来る。趾の上の帯だけを残す
       strap = min(strap, select(band, max(band, p.y - I - mix(7.5, 4.6, ramp(9.0, 10.2, H))), H > 9.05));
     }

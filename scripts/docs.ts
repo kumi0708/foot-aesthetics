@@ -19,7 +19,8 @@ const mode = process.argv[2] ?? 'looks';
 if (mode === 'looks') for (const [i, n] of ['natural', 'silk', 'motion', 'sculpture', 'luxury'].entries()) {
   if (process.argv[3] && process.argv[3] !== n) continue;
   await page.evaluate((i) => (document.querySelectorAll('.looks button')[i] as HTMLElement).click(), i);
-  await page.waitForTimeout(5200); await set('S.set("motion.paused", true)'); await page.waitForTimeout(300); await save(n, 1600, 900, 56);
+  await page.waitForTimeout(n === 'motion' ? 3600 : 5200);   // Motion は片足を伸ばしきったところを撮る
+  await set('S.set("motion.paused", true)'); await page.waitForTimeout(300); await save(n, 1600, 900, 56);
 }
 else if (mode === 'detail') {
   const V = async (v: number[]) => { await page.evaluate((v) => (globalThis as any).__app.view(v), v); await page.waitForTimeout(3800); };
