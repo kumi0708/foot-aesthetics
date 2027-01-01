@@ -1,0 +1,271 @@
+// 変形後の足の解析的 SDF。姿勢 (FootPose) は GPU 物理が毎フレーム書き込む。
+// 座標は足ローカル(右足基準, cm, x+ 内側 / y+ 上 / z+ つま先)。
+
+const ROW = 28u;
+const LOFT_SIZE = 1128u;   // HEADER(8) + MAX_ROWS(40) * ROW(28)
+const NTHETA = 24u;
+
+struct ToePose {
+  base: vec4f,   // MTP 位置(足部静止座標), w = 太さ
+  ang: vec4f,    // MTP背屈, PIP, DIP, ヨー
+  seg: vec4f,    // PIP位置, DIP位置, 先端位置, ロール
+}
+struct FootPose {
+  bodyQ: vec4f,
+  bodyP: vec4f,  // w = 中足部の曲げ (rad)
+  legQ: vec4f,
+  legP: vec4f,   // w = 腱の緊張
+  vol: vec4f,    // 距離場ボリュームの原点
+  toes: array<ToePose, 5>,
+  nailC: array<vec4f, 5>,  // 爪の包含球(足ローカル)
+}
+
+struct Loft { d: f32, theta: f32, s: f32, rho: f32 }
+
+fn bsw(t: f32) -> vec4f {
+  let t2 = t * t; let t3 = t2 * t;
+  return vec4f(1.0 - 3.0 * t + 3.0 * t2 - t3, 4.0 - 6.0 * t2 + 3.0 * t3, 1.0 + 3.0 * t + 3.0 * t2 - 3.0 * t3, t3) / 6.0;
+}
+fn bswd(t: f32) -> vec4f {
+  let t2 = t * t;
+  return vec4f(-1.0 + 2.0 * t - t2, -4.0 * t + 3.0 * t2, 1.0 + 2.0 * t - 3.0 * t2, t2) * 0.5;
+}
+
+// 断面ロフト。s が軸、x/y が断面。勾配で正規化した1次精度の距離を返す
+fn loft(id: u32, x: f32, y: f32, s: f32) -> Loft {
+  let h = id * LOFT_SIZE;
+  let nrow = i32(tab[h]); let s0 = tab[h + 1u]; let ds = tab[h + 2u];
+  let c0 = tab[h + 3u]; let e0 = tab[h + 4u]; let c1 = tab[h + 5u]; let e1 = tab[h + 6u];
+  let sc = clamp(s, c0, c1);
+
+  // キャップ中心での断面中心と半径
+  var fr = clamp((sc - s0) / ds, 0.0, f32(nrow - 1));
+  var ir = i32(floor(fr)); var ft = fr - f32(ir);
+  var wv = bsw(ft); var wd = bswd(ft);
+  var c = vec4f(0.0); var cd = vec4f(0.0);
+  for (var k = 0; k < 4; k++) {
+    let o = h + 8u + u32(clamp(ir + k - 1, 0, nrow - 1)) * ROW;
+    let v = vec4f(tab[o], tab[o + 1u], tab[o + 2u], tab[o + 3u]);
+    c += wv[k] * v; cd += wd[k] * v;
+  }
+  cd /= ds;
+  let inCap = s < c0 || s > c1;
+  let ce = select(e1, e0, s < c0);
+  let X = (x - c.x) / c.z; let Y = (y - c.y) / c.w; let Z = (s - sc) / ce;
+  let rxy = max(sqrt(X * X + Y * Y), 1e-4);
+  let rho = max(sqrt(rxy * rxy + Z * Z), 1e-3);
+  var sp = sc;
+  if (inCap) { sp = sc + atan2(Z, rxy) * ce; }
+  let theta = atan2(Y, X);
+
+  fr = clamp((sp - s0) / ds, 0.0, f32(nrow - 1));
+  ir = i32(floor(fr)); ft = fr - f32(ir);
+  wv = bsw(ft); wd = bswd(ft);
+  let ta = fract(theta / TAU + 1.0) * f32(NTHETA);
+  let it = u32(floor(ta)); let tt = ta - floor(ta);
+  let tv = bsw(tt); let td = bswd(tt);
+  let i0 = (it + NTHETA - 1u) % NTHETA; let i1 = it % NTHETA; let i2 = (it + 1u) % NTHETA; let i3 = (it + 2u) % NTHETA;
+  var r = 0.0; var rs = 0.0; var rt = 0.0;
+  for (var k = 0; k < 4; k++) {
+    let o = h + 12u + u32(clamp(ir + k - 1, 0, nrow - 1)) * ROW;
+    let v = vec4f(tab[o + i0], tab[o + i1], tab[o + i2], tab[o + i3]);
+    let vv = dot(v, tv);
+    r += wv[k] * vv; rs += wd[k] * vv; rt += wv[k] * dot(v, td);
+  }
+  rs /= ds; rt *= f32(NTHETA) / TAU;
+
+  let F = rho - r;
+  // 陰関数の勾配を鎖則で求める
+  let k2 = 1.0 / (rxy * rxy);
+  var gX = X / rho + rt * Y * k2;
+  var gY = Y / rho - rt * X * k2;
+  var gs: f32;
+  if (inCap) {
+    // sp = sc + ce*atan2(Z, rxy) の寄与
+    let q = rs * ce / (rho * rho);
+    gs = (Z / rho - q * rxy) / ce;
+    gX += q * Z * X / rxy; gY += q * Z * Y / rxy;
+  } else {
+    gs = -rs - gX * (cd.x + X * cd.z) / c.z - gY * (cd.y + Y * cd.w) / c.w;
+  }
+  let g = max(length(vec3f(gX / c.z, gY / c.w, gs)), 0.12);
+  return Loft(F / g, theta, sp, rho);
+}
+
+// 円弧状の曲げの逆写像。中心線の長さを保つので、関節を曲げても断面が連続する
+fn unbend(sv: vec2f, s0: f32, len: f32, ang: f32) -> vec2f {
+  if (abs(ang) < 1e-3) { return sv; }
+  let sg = sign(ang); let R = len / abs(ang);
+  let a = abs(ang);
+  let x = sv.x - s0; let v = sv.y * sg;
+  let cx = x; let cy = R - v;
+  let phi = atan2(cx, max(cy, 1e-3));
+  if (phi <= 0.0) { return sv; }
+  if (phi < a) { return vec2f(s0 + phi * R, (R - length(vec2f(cx, max(cy, 1e-3)))) * sg); }
+  let ca = cos(a); let sa = sin(a);
+  let rx = cx * ca - cy * sa; let ry = cx * sa + cy * ca;
+  return vec2f(s0 + len + rx, (R - ry) * sg);
+}
+
+// unbend の順写像
+fn bend(sv: vec2f, s0: f32, len: f32, ang: f32) -> vec2f {
+  if (abs(ang) < 1e-3 || sv.x <= s0) { return sv; }
+  let sg = sign(ang); let a = abs(ang); let R = len / a; let v = sv.y * sg;
+  let x = sv.x - s0; let phi = min(x / R, a); let rest = max(x - len, 0.0);
+  let c = cos(phi); let s = sin(phi);
+  return vec2f(s0 + (R - v) * s + rest * c, (R - (R - v) * c + rest * s) * sg);
+}
+
+struct ToeLocal { p: vec3f, q: vec3f }  // p = (横, 上, 軸)
+
+fn toeLocal(t: ToePose, pb: vec3f) -> vec3f {
+  let r = pb - t.base.xyz;
+  let cy = cos(t.ang.w); let sy = sin(t.ang.w);
+  // ヨー: x+(内側)へ向く角
+  let lx = r.x * cy - r.z * sy;
+  let lz = r.x * sy + r.z * cy;
+  var sv = vec2f(lz, r.y);
+  sv = unbend(sv, -0.75, 1.9, t.ang.x);
+  sv = unbend(sv, t.seg.x - 0.5, 1.0, t.ang.y);
+  sv = unbend(sv, t.seg.y - 0.35, 0.7, t.ang.z);
+  let w = t.seg.w * ramp(-0.5, 2.5, sv.x);
+  let c = cos(w); let s = sin(w);
+  return vec3f(lx * c + sv.y * s, -lx * s + sv.y * c, sv.x);
+}
+
+// 姿勢の構造体は大きいので、値渡しにせず必要な項目だけを読む
+fn bodyInv(q: vec4f, o: vec4f, p: vec3f) -> vec3f {
+  let b = qrot(qinv(q), p - o.xyz);
+  let zy = unbend(vec2f(b.z, b.y - 2.0), 7.0, 5.0, o.w);
+  return vec3f(b.x, zy.y + 2.0, zy.x);
+}
+fn legInv(q: vec4f, o: vec4f, p: vec3f) -> vec3f { return qrot(qinv(q), p - o.xyz); }
+fn bodyLocal(P: FootPose, p: vec3f) -> vec3f { return bodyInv(P.bodyQ, P.bodyP, p); }
+fn legLocal(P: FootPose, p: vec3f) -> vec3f { return legInv(P.legQ, P.legP, p); }
+
+fn ellipsoid(p: vec3f, r: vec3f) -> f32 {
+  let k0 = length(p / r); let k1 = length(p / (r * r));
+  return k0 * (k0 - 1.0) / max(k1, 1e-4);
+}
+fn segDist(p: vec3f, a: vec3f, b: vec3f) -> vec2f {
+  let pa = p - a; let ba = b - a;
+  let h = sat(dot(pa, ba) / dot(ba, ba));
+  return vec2f(length(pa - ba * h), h);
+}
+
+// 指の付け根(水かき)の線。内側ほど前方、足底側はさらに前へ出る
+fn webCut(b: vec3f) -> f32 {
+  let x = b.x;
+  let line = 19.75 - 0.028 * sq(x - 1.6) - 0.085 * (1.6 - x) * step(x, 1.6) * 1.0;
+  return (b.z - line - 0.22 * (1.2 - b.y)) * 0.96;
+}
+
+struct FootD { skin: f32, hull: f32 }
+
+// 皮膚表面と、布・靴型の土台になる滑らかな外包
+fn footSDF(f: u32, p: vec3f) -> FootD {
+  let bq = pose[f].bodyQ; let bp = pose[f].bodyP; let lp = pose[f].legP;
+  let b0 = bodyInv(bq, bp, p);
+  // 軟組織の変位を差し引いた静止座標で断面を評価する
+  var b = b0;
+  let l = legInv(pose[f].legQ, lp, p);
+  var d = 1e3;
+  // なめらかな結合(幅 4.6 と 1.4)が届かない場所では、足部・下腿の断面を評価しない。表面近傍の値は変わらない
+  let web = webCut(b0);
+  if (web > 2.4) { d = web; }
+  else if (b0.y > 16.5) { d = b0.y - 11.0; }
+  else {
+    if (b0.y < 2.25 && b0.z < 20.5) { b -= softBody(f, b0).xyz; }
+    d = loft(0u, b.x, b.y, b.z).d;
+    d = smax(d, webCut(b), 0.9);
+  }
+  // 腱: 足首前面から各趾へ走る稜線。収縮時に盛り上がる
+  var dl = l.z - 9.5;
+  if (l.z < 15.5) { dl = loft(1u, l.x, l.z, l.y).d; }
+  d = smin(d, dl, 4.6);
+  // 内果は前上方・外果は後下方にずれる
+  let mm = ellipsoid(l - vec3f(1.98, 7.9, 6.0), vec3f(1.16, 1.45, 1.3));
+  let lm = ellipsoid(l - vec3f(-2.08, 6.9, 4.7), vec3f(1.08, 1.6, 1.0));
+  d = smin(d, mm, 1.7);
+  d = smin(d, lm, 1.5);
+  // 踵骨隆起とアキレス腱の付着部をなだらかにつなぐ
+  if (d < 1.6 && shape.tendon.x > 0.0) { d -= tendonRelief(f, lp.w, b); }
+
+  var toe = 1e3; var toeH = 1e3; let bl = qrot(qinv(bq), p - bp.xyz);
+  for (var i = 0u; i < 5u; i++) {
+    // 趾の付け根は足部とともに動くので、足部の回転を戻した座標のまま距離を測れる
+    let far = distance(bl, pose[f].toes[i].base.xyz) - pose[f].toes[i].seg.z - 1.2;
+    if (far > 1.2) { toe = min(toe, far); toeH = min(toeH, far); continue; }
+    let tp = pose[f].toes[i];
+    var q = toeLocal(tp, b0);
+    if (q.z < -1.4) { continue; }
+    // 隣の趾より外側にある断面は、結合幅の外なので距離の下限だけを使う
+    let sx = abs(q.x) - 1.5 * tp.base.w;
+    if (sx > 1.6) { toe = min(toe, sx); toeH = min(toeH, sx); continue; }
+    if (q.y < 0.4 && q.z > 1.5) { q -= softToe(f, i, q).xyz; }
+    var t = loft(2u + i, q.x, q.y, q.z).d;
+    // 付け根は足部の中へ細く消し、外側縁に段差を残さない
+    t += 1.1 * sq(sat((0.9 - q.z) / 2.2));
+    t = toeRelief(i, tp, q, t);
+    toe = min(toe, t);
+    toeH = smin(toeH, t, 0.95);
+  }
+  let hull = smin(d, toeH, 1.4);
+  d = smin(d, toe, 0.85);
+  return FootD(d, hull);
+}
+
+// 伸筋腱の稜線(足部座標)
+fn tendonRelief(f: u32, act: f32, b: vec3f) -> f32 {
+  if (b.y < 1.5) { return 0.0; }
+  let k = shape.tendon.x * (0.35 + act);
+  var h = 0.0;
+  let root = vec2f(0.45, 8.6);
+  for (var i = 0u; i < 5u; i++) {
+    let m = pose[f].toes[i].base.xyz;
+    let a = root + vec2f((f32(i) - 1.6) * -0.24, 0.0);
+    let t = sat((b.z - a.y) / (m.z + 0.8 - a.y));
+    // 根元で束ね、遠位で扇状に開く
+    let cx = mix(a.x, m.x, t * (0.72 + 0.28 * t));
+    let w = mix(0.24, 0.2, t) * select(1.0, 1.35, i == 0u);
+    let amp = select(0.06, 0.105, i == 0u) * ramp(0.0, 0.25, t) * (1.0 - ramp(0.82, 1.0, t));
+    h += amp * exp(-sq((b.x - cx) / w)) * select(1.0, 0.55, i == 4u);
+  }
+  return h * k * ramp(1.8, 3.0, b.y);
+}
+
+// 爪甲の上面の高さ(横断方向は半径 R の円弧、軸方向は二次曲線)
+fn nailTop(i: u32, u: f32, s: f32) -> f32 {
+  let a = shape.nail[i]; let b = shape.nailH[i];
+  let ds = s - a.x;
+  let R = a.w;
+  return b.x + b.y * ds - b.z * ds * ds - (R - sqrt(max(R * R - u * u, 0.02)));
+}
+
+// 甘皮線: 中央はなだらかで側縁へ向かって急に立ち上がる
+fn cuticleCurve(k: f32) -> f32 { let a = min(k * k, 1.2); return 0.16 * a + 0.30 * a * a; }
+
+// 爪を収める窪みと、爪郭(縁の皮膚)の盛り上がり
+fn toeRelief(i: u32, tp: ToePose, q: vec3f, t0: f32) -> f32 {
+  let k = tp.base.w;
+  let n = shape.nail[i];
+  if (q.y < 0.0 || abs(t0) > 0.6 || q.z < n.x - 2.2 * n.y) { return t0; }
+  let v = (q.z - n.x) / n.y;
+  // 爪の外形(近位は丸い)からの符号付き距離
+  let kx = q.x / n.z;
+  let side = abs(q.x) - n.z; let prox = (n.x - n.y + n.z * cuticleCurve(kx)) - q.z;
+  let e = smax(side, prox * 0.8, 0.34 * n.z);
+  let top = nailTop(i, clamp(q.x, -n.z * 1.1, n.z * 1.1), q.z);
+  let up = ramp(0.05, 0.3, q.y);
+  // 爪床: 爪甲のすぐ下まで皮膚を下げる
+  let bed = (q.y - top + 0.055 * k) * 0.92;
+  let fend = ramp(1.35, 0.95, v);
+  let inside = ramp(0.045 * k, -0.075 * k, e) * up * fend;
+  // 爪郭: 側面と近位で爪の縁よりわずかに高く巻き込む
+  let front = ramp(1.0, 0.45, v);
+  let lip = (q.y - top - 0.03 * k * mix(1.0, 0.5, sat(-v))) * 0.92;
+  let rim = exp(-sq((e - 0.11 * k) / (0.10 * k))) * up * front;
+  var t = mix(t0, smin(t0, max(lip, t0 - 0.10 * k), 0.12 * k), rim);
+  t = mix(t, max(bed, -0.4), inside);
+  return t;
+}

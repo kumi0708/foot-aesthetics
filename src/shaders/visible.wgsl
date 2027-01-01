@@ -1,0 +1,73 @@
+// 一次可視性: 各画素で最も手前にある面を決める。材質の計算と分けると、同時に走れる画素が増えて速い
+@bind var<uniform> frame: Frame;
+@bind var<uniform> shape: Shape;
+@bind var<uniform> look: Look;
+@bind var<storage, read> tab: array<f32>;
+@bind var<storage, read> disp: array<vec4f>;
+@bind var<storage, read> pose: array<FootPose, 2>;
+@bind var<storage, read> shoeP: array<ShoePose, 2>;
+@bind var<storage, read> jewel: array<vec4f>;
+@bind var coarseT: texture_3d<f32>;
+@bind var fineT: texture_3d<f32>;
+@bind var shoeT: texture_3d<f32>;
+@bind var shoeC: texture_3d<f32>;
+@bind var lin: sampler;
+@bind var visOut: texture_storage_2d<rgba32float, write>;  // t, 面の種類 + 足 * 8 + 部位 * 16, 樹脂の重み, 布までの距離(足ローカル)
+
+fn shoeAt(f: u32, q: vec3f) -> f32 { return shoeDist(f, q).x; }
+var<private> resin: f32;
+var<private> jpart: u32;
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) g: vec3u) {
+  if (any(g.xy >= vec2u(frame.res.xy))) { return; }
+  let ray = cameraRay(vec2f(g.xy) + 0.5 + frame.jitter.xy);
+  var best = 1e9; var id = 0u; var bf = 0u; var nh = NailHit(-1.0, 0u, vec3f(0.0), 0.0, 0.0);
+  let cutH = f32(pcg3(vec3u(g.xy, u32(frame.misc.x) + 9u)).x) / 4294967296.0;
+  for (var f = 0u; f < 2u; f++) {
+    let s = frame.footS[f].x;
+    let o = toFoot(f, ray.o); let d = dirToFoot(f, ray.d);
+    // 下腿の上端は画素ごとに高さを散らして切り、平均で霧のように溶かす
+    let top = pose[f].vol.y + VEXT.y - 0.3 - 7.0 * cutH;
+    var t = marchFoot(f, o, d, 0.0, best / s, 0u, 110, top);
+    if (t > 0.0 && t * s < best) { best = t * s; bf = f; id = 2u; }
+    let n = marchNails(f, o, d, min(best / s, 400.0));
+    if (n.t > 0.0) { best = n.t * s; bf = f; id = 3u; nh = n; }
+    // 靴。透明樹脂は確率的に透過させ、時間方向の平均で半透明にする
+    var ts = 0.0; resin = 0.0;
+    for (var k = 0; k < 3 && HAS_SHOE; k++) {
+      let h = shoeMarchN(f, o, d, ts, best / s, 150);
+      if (h <= 0.0) { break; }
+      let q = shoeLocal(shoeP[f], o + d * h);
+      if (look.shoeA[f].w == 4.0 || look.shoeB[f].x == 9.0) {
+        let r = shoeRegion(f, q, vec3f(0.0)); let clear = r.reg == 0.0 || r.reg == 3.0 || r.reg == 4.0;
+        if (clear && (look.shoeA[f].w == 4.0 || r.reg != 0.0)) {
+          let e = 0.12; let g0 = vec3f(shoeAt(f, q + vec3f(e, 0.0, 0.0)), shoeAt(f, q + vec3f(0.0, e, 0.0)), shoeAt(f, q + vec3f(0.0, 0.0, e))) - shoeAt(f, q);
+          let fr = 0.24 + 0.76 * pow(1.0 - abs(dot(normalize(g0 + 1e-5), qrot(qinv(shoeP[f].q), d))), 2.4);
+          let rn = f32(pcg3(vec3u(g.xy, u32(frame.misc.x) + 31u + u32(k))).x) / 4294967296.0;
+          if (rn > fr) {
+            // 素材の内部を抜けるまで進む
+            var t2 = h + 0.05; for (var j = 0; j < 40; j++) { let v = shoeAt(f, shoeLocal(shoeP[f], o + d * t2)); if (v > 0.01) { break; } t2 += max(-v, 0.05); }
+            ts = t2; continue;
+          }
+          resin = 1.0 / fr;
+        }
+      }
+      best = h * s; bf = f; id = 4u; break;
+    }
+    var j = JHit(-1.0, 9u); if (HAS_JEWEL) { j = jewelHit(f, o, d, best / s, true); }
+    if (j.part != 9u) { best = j.t * s; bf = f; id = 5u; jpart = j.part; }
+  }
+  // 床と背景
+  var tf = -1.0;
+  if (ray.d.y < 0.0) { tf = -ray.o.y / ray.d.y; }
+  if (tf > 0.0 && tf < best && tf < 600.0) { best = tf; id = 1u; }
+  // タイツの層
+  var tc = -1.0;
+  if (HAS_TEX && (id == 2u || id == 3u) && look.texC[bf].w > 0.5) {
+    let top = pose[bf].vol.y + VEXT.y - 0.3 - 7.0 * cutH;
+    tc = marchFoot(bf, toFoot(bf, ray.o), dirToFoot(bf, ray.d), 0.0, best / frame.footS[bf].x + select(0.02, 0.16, id == 3u), 1u, 110, top);
+  }
+  let part = select(select(0u, nh.toe, id == 3u), jpart, id == 5u);
+  textureStore(visOut, g.xy, vec4f(best, f32(id | (bf << 3u) | (part << 4u)), resin, tc));
+}

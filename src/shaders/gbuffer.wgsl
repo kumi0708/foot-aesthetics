@@ -1,0 +1,170 @@
+// 材質の評価。見えている面の法線・色・光沢・動きを G-buffer に書く
+@bind var<uniform> frame: Frame;
+@bind var<uniform> shape: Shape;
+@bind var<uniform> look: Look;
+@bind var<storage, read> tab: array<f32>;
+@bind var<storage, read> disp: array<vec4f>;
+@bind var<storage, read> pose: array<FootPose, 2>;
+@bind var<storage, read> posePrev: array<FootPose, 2>;
+@bind var<storage, read> cloth: array<vec4f>;
+@bind var coarseT: texture_3d<f32>;
+@bind var fineT: texture_3d<f32>;
+@bind var<storage, read> shoeP: array<ShoePose, 2>;
+@bind var<storage, read> jewel: array<vec4f>;
+@bind var<storage, read> shoePrev: array<ShoePose, 2>;
+@bind var shoeT: texture_3d<f32>;
+@bind var shoeC: texture_3d<f32>;
+@bind var lin: sampler;
+@bind var visT: texture_2d<f32>;
+@bind var gA: texture_storage_2d<rgba32float, write>;  // t, id, 足, 透過厚
+@bind var gN: texture_storage_2d<rgba16float, write>;  // 法線, 粗さ
+@bind var gC: texture_storage_2d<rgba16float, write>;  // アルベド, 金属度
+@bind var gM: texture_storage_2d<rgba16float, write>;  // 動き, SSS, スペキュラ強度
+@bind var gK: texture_storage_2d<rgba16float, write>;  // コート強度, コート粗さ, 布被覆率, 異方性
+
+// 光沢面の法線は 64 点の三次補間で求める。薄板は木型と切り取り線の勾配から合成する
+fn shoeGrad(f: u32, q: vec3f) -> vec3f {
+  let u = (q - SHOE0) / SVOX - 0.5; let b = floor(u); let t = u - b;
+  let wx = bsw(t.x); let wy = bsw(t.y); let wz = bsw(t.z); let dx = bswd(t.x); let dy = bswd(t.y); let dz = bswd(t.z);
+  var gx = vec3f(0.0); var gy = vec3f(0.0); var gz = vec3f(0.0); var v0 = vec3f(0.0);
+  let hi = vec3i(i32(SNX), i32(SNY), i32(SNZ)) - 1;
+  for (var k = 0; k < 4; k++) { for (var j = 0; j < 4; j++) { var a = vec3f(0.0); var ad = vec3f(0.0);
+    for (var i = 0; i < 4; i++) { let c = clamp(vec3i(b) + vec3i(i, j, k) - 1, vec3i(0), hi); let v = textureLoad(shoeT, vec3i(c.x + i32(f * SNX), c.yz), 0).xyz; a += wx[i] * v; ad += dx[i] * v; }
+    gx += ad * wy[j] * wz[k]; gy += a * dy[j] * wz[k]; gz += a * wy[j] * dz[k]; v0 += a * wy[j] * wz[k]; } }
+  let gs = vec3f(gx.x, gy.x, gz.x); let gl = vec3f(gx.y, gy.y, gz.y); let gc = vec3f(gx.z, gy.z, gz.z);
+  let thick = look.shoeB[f].x == 6.0; let tk = select(0.075, 0.16, thick);
+  if (v0.x < shoeSheet(v0.y, v0.z, thick)) { return gs; }
+  let c = v0.y - 0.10 - tk * 0.5; let w = ramp(-0.05, 0.05, v0.z - (abs(c) - tk));
+  return mix(normalize(gl + 1e-6) * sign(c), normalize(gc + 1e-6), w);
+}
+
+fn prevPos(f: u32, p: vec3f, si: SkinInfo) -> vec3f {
+  // 同じ静止点が前フレームでどこにあったかを一次近似で求める
+  let P = pose[f]; let Q = posePrev[f];
+  if (si.legW > 0.5) { return qrot(Q.legQ, si.l) + Q.legP.xyz; }
+  var b = si.b;
+  if (si.toe >= 0) {
+    let q2 = toeLocal(Q.toes[si.toe], b);
+    let d = si.q - q2; let c = cos(si.pitch); let s = sin(si.pitch);
+    b += vec3f(d.x, d.y * c + d.z * s, -d.y * s + d.z * c) * si.near;
+  }
+  let b2 = bodyLocal(Q, p); let db = b - b2;
+  return p + qrot(Q.bodyQ, db);
+}
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) g: vec3u) {
+  let res = vec2u(frame.res.xy);
+  if (any(g.xy >= res)) { return; }
+  let ray = cameraRay(vec2f(g.xy) + 0.5 + frame.jitter.xy);
+  let pxA = frame.camPos.w;   // 1画素の角度
+  let vis = textureLoad(visT, g.xy, 0); let code = u32(vis.y);
+  var best = vis.x; var id = code & 7u; let bf = (code >> 3u) & 1u; let part = code >> 4u; let resin = vis.z; let tc = vis.w;
+  var N = vec3f(0.0, 1.0, 0.0); var rough = 0.5; var alb = vec3f(0.0); var metal = 0.0;
+  var sss = 0.0; var spec = 1.0; var coat = 0.0; var coatR = 0.05; var cover = 0.0; var aniso = 0.0; var tanW = vec3f(1.0, 0.0, 0.0);
+  var p = ray.o + ray.d * best;
+  var pp = p;
+  let px = best * pxA;
+  if (id == 1u) {
+    let fs = floorSurface(p.xz + vec2f(0.0, frame.jitter.w), px);
+    N = fs.n; rough = fs.rough; alb = fs.albedo; coat = fs.coat; coatR = look.floorB.x;
+  } else if (id == 2u) {
+    let q = toFoot(bf, p); let P = pose[bf];
+    let gr = volGrad(bf, q, 0u);
+    var n = normalize(gr.xyz);
+    if (gr.w < -0.04) { n = vec3f(0.0, 1.0, 0.0); }
+    let si = skinInfo(P, q);
+    var press = 0.0;
+    if (si.toe >= 0 && si.q.z > 1.5) { press = softToe(bf, u32(si.toe), si.q).w * ramp(0.1, -0.4, si.q.y); }
+    else if (si.b.y < 2.0) { press = softBody(bf, si.b).w * ramp(1.6, 0.3, si.b.y); }
+    let sk = skinSurface(bf, P, si, qrot(qinv(P.bodyQ), n), px / frame.footS[bf].x, press);
+    // 静止座標の勾配を現在の姿勢へ回す
+    let c = cos(si.pitch); let s = sin(si.pitch);
+    var gb = sk.grad;
+    gb = mix(vec3f(gb.x, gb.y * c + gb.z * s, -gb.y * s + gb.z * c), gb, si.legW);
+    let gw = select(qrot(P.bodyQ, gb), qrot(P.legQ, gb), si.legW > 0.5);
+    n = normalize(n - (gw - n * dot(gw, n)));
+    N = dirFromFoot(bf, n); rough = sk.rough; alb = sk.albedo; sss = sk.sss; spec = sk.spec;
+    pp = fromFoot(bf, prevPos(bf, q, si));
+  } else if (id == 3u) {
+    let q = toFoot(bf, p); let nq = toeLocal(pose[bf].toes[part], bodyLocal(pose[bf], q));
+    let nh = NailHit(best, part, nq, nailOutline(part, bf, nq.x, nq.z), 0.0);
+    var n = nailNormal(bf, nh.toe, q);
+    let m = nailSurface(bf, nh, n, dirToFoot(bf, -ray.d), px);
+    n = normalize(n + m.dn);
+    N = dirFromFoot(bf, n); rough = m.rough; alb = m.albedo; metal = m.metal; coat = m.coat; coatR = m.coatR; sss = m.sss;
+    pp = fromFoot(bf, prevPos(bf, q, skinInfo(pose[bf], q)));
+  }
+  else if (HAS_SHOE && id == 4u) {
+    let s = frame.footS[bf].x; let S = shoeP[bf]; let q = shoeLocal(S, toFoot(bf, p));
+    var n = normalize(shoeGrad(bf, q)); let r = shoeRegion(bf, q, n);
+    let m = shoeSurface(bf, r, q, n, px / s);
+    n = normalize(n - (m.grad - n * dot(m.grad, n)));
+    // 前足部の屈曲ぶん、写像の微分で法線を戻す
+    if ((abs(S.p.w) > 1e-3 && q.z > 14.6) || (SHOE_OPEN && abs(S.o.x) + S.o.y > 0.001)) {
+      let h = toFoot(bf, p); let e = 0.02;
+      n = normalize(vec3f(dot(n, shoeLocal(S, h + vec3f(e, 0.0, 0.0)) - q), dot(n, shoeLocal(S, h + vec3f(0.0, e, 0.0)) - q), dot(n, shoeLocal(S, h + vec3f(0.0, 0.0, e)) - q)));
+    } else { n = qrot(S.q, n); }
+    N = dirFromFoot(bf, n); rough = m.rough; alb = m.albedo; metal = m.metal; coat = m.coat; coatR = m.coatR; aniso = m.fuzz;
+    if (m.aniso > 0.0) { cover = 0.002; aniso = m.aniso; tanW = dirFromFoot(bf, normalize(cross(n, vec3f(0.0, 0.3, 1.0)))); }
+    // 透明樹脂: 確率 fr で選んだ反射なので 1/fr を掛け、内部散乱の濁りは弱く残す
+    if (resin > 0.0) { coat = resin; alb = m.albedo * 0.30; }
+    let Q = shoePrev[bf]; if (Q.a.y > 0.5) { let rl = qrot(qinv(S.q), toFoot(bf, p) - S.p.xyz); pp = fromFoot(bf, qrot(Q.q, rl) + Q.p.xyz); }
+  }
+  else if (HAS_JEWEL && id == 5u) {
+    let q = toFoot(bf, p); pp = fromFoot(bf, prevPos(bf, q, skinInfo(pose[bf], q))); let J = jewelD(bf, part, q, true); let n = jewelN(bf, part, q); N = dirFromFoot(bf, n);
+    let mk = select(u32(look.ankA[bf].y), u32(look.ringB[bf].x), part == 3u); let c = dot(n, -dirToFoot(bf, ray.d));
+    if (J.mat == 1.0) { id = 6u; alb = select(vec3f(1.0), jewel[JRING + bf * 5u + 4u].rgb, part == 3u); aniso = f32(part); rough = 0.05; }
+    else if (J.mat == 2.0) {
+      // 真珠: 真珠層の干渉で、見る角度により桃色から緑へわずかに移る
+      let ph = c * 5.2 + vnoised(q * 2.2).w * 0.7; let ir = 0.5 + 0.5 * cos(ph + vec3f(0.0, 2.2, 4.0));
+      alb = vec3f(0.86, 0.80, 0.73) * mix(vec3f(1.0), 0.75 + 0.5 * ir, 0.30); rough = 0.34; coat = 1.0; coatR = 0.16; spec = 2.0;
+    } else {
+      alb = metalF0(mk); metal = 1.0; rough = select(0.15, 0.19, mk == 4u);
+      // 使用による細かな擦り傷
+      let g = furrow(q * 24.0).xyz * 24.0 * 0.00022 * ramp(0.03, 0.006, px); let nn = normalize(n - (g - n * dot(g, n))); N = dirFromFoot(bf, nn);
+    }
+  }
+  let best0 = best;
+  // --- タイツの層 ---
+  if (HAS_TEX && (id == 2u || id == 3u) && look.texC[bf].w > 0.5) {
+    let s = frame.footS[bf].x; let o = toFoot(bf, ray.o); let d = dirToFoot(bf, ray.d);
+    if (tc > 0.0) {
+      let q = o + d * tc; let P = pose[bf];
+      let gr = volGrad(bf, q, 1u); var n = normalize(gr.xyz);
+      let b = bodyLocal(P, q); let l = legLocal(P, q); let w = ramp(5.0, 9.0, l.y) * ramp(12.5, 9.5, b.z);
+      let rp = mix(sockRest(bf, b), l, w); let sc = sockCoord(rp); let st = clothRead(bf, sc.x, sc.y);
+      // 経路に沿う向きと周方向の接線
+      let axis = normalize(mix(qrot(P.bodyQ, vec3f(0.0, 0.0, 1.0)), qrot(P.legQ, vec3f(0.0, -1.0, 0.0)), w));
+      let tu = normalize(cross(n, axis)); let tv = cross(tu, n);
+      let ts = textileSurface(bf, sc, st, max(dot(n, -d), 0.0), px / s);
+      // 余った布は圧縮方向に細かく波打つ
+      let wr = sat(st.w * 4.0 - 0.45); let wv = vnoised(vec3f(sc.y * 1.7, sc.x * 0.9, 3.0)).w;
+      let wv2 = vnoised(vec3f(sc.y * 1.1 + 5.0, sc.x * 1.6, 8.0)).w;
+      let wrk = cos(sc.x * 8.0 + wv * 6.0) * wr * 0.22 * ramp(-0.25, 0.5, wv2);
+      n = normalize(n + tu * ts.dn.x + tv * (ts.dn.y + wrk) - tv * 0.0);
+      let c = ts.cover; let gap = max(best / s - tc, 0.0);
+      let through = (1.0 - c) * mix(1.0, 1.0 - c, 0.65) * exp(-gap * 0.9);
+      let nw = dirFromFoot(bf, n);
+      alb = alb * through + ts.albedo * c * 0.9; metal *= 1.0 - c;
+      N = normalize(mix(N, nw, 0.25 + 0.75 * c)); sss *= 1.0 - c; spec *= sq(1.0 - c); coat *= sq(1.0 - c);
+      rough = mix(rough, ts.rough, c);
+      cover = c; aniso = ts.spec * c; coatR = select(coatR, 0.05, id == 2u);
+      tanW = dirFromFoot(bf, tu); best = tc * s;
+    }
+  }
+  pp.z += frame.lens.w;
+  let c1 = frame.prevViewProj * vec4f(pp, 1.0);
+  let uv1 = (c1.xy / c1.w) * vec2f(0.5, -0.5) + 0.5;
+  let c0 = frame.viewProj * vec4f(ray.o + ray.d * best0, 1.0);
+  let uv0 = (c0.xy / c0.w) * vec2f(0.5, -0.5) + 0.5;
+  var mv = uv1 - uv0;
+  if (id == 0u) { mv = vec2f(0.0); best = 1e4; }
+  textureStore(gA, g.xy, vec4f(best, f32(id), f32(bf), 0.0));
+  textureStore(gN, g.xy, vec4f(N, rough));
+  textureStore(gC, g.xy, vec4f(alb, metal));
+  textureStore(gM, g.xy, vec4f(mv, sss, spec));
+  // 布の接線は、法線まわりの角度1つに詰める
+  if (cover > 0.0) { let B2 = basis(N); aniso = floor(aniso * 32.0) + 0.5 + atan2(dot(tanW, B2[1]), dot(tanW, B2[0])) / TAU * 0.98; }
+  textureStore(gK, g.xy, vec4f(coat, coatR, cover, aniso));
+}

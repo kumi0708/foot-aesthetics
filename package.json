@@ -1,0 +1,30 @@
+{
+  "name": "foot-aesthetics",
+  "private": true,
+  "version": "1.0.0",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/unit/*.test.ts",
+    "test:gpu": "node --test --test-concurrency=3 tests/gpu/*.test.ts",
+    "shot": "node scripts/shot.ts",
+    "perf": "node scripts/perf.ts",
+    "check:ui": "node scripts/uicheck.ts",
+    "check:dist": "node scripts/distcheck.ts"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "@webgpu/types": "^0.1.74",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
