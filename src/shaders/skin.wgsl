@@ -6,7 +6,7 @@ struct SkinInfo {
   toeW: f32,
   near: f32,       // 趾の肌とみなす度合い。甲の肌は趾の軸から離れているので 0
   legW: f32,
-  l: vec3f,
+  l: vec3f,        // 下腿の座標。ひざから上は、脚を伸ばした時の位置
   b: vec3f,
   pitch: f32,      // 趾による法線回転
 }
@@ -14,7 +14,7 @@ struct SkinInfo {
 const FAR = 2.1;   // 趾の軸からの距離(太さに対する比)の上限
 fn skinInfo(P: FootPose, p: vec3f) -> SkinInfo {
   var r: SkinInfo;
-  r.b = bodyLocal(P, p); r.l = legLocal(P, p);
+  r.b = bodyLocal(P, p); r.l = kneeStraight(P.knee.x, legLocal(P, p));
   r.toe = -1; r.toeW = 0.0; r.near = 0.0; r.rp = r.b;
   if (r.b.z > 13.5) {
     var best = 1e3;
@@ -100,6 +100,8 @@ fn skinSurface(f: u32, P: FootPose, s: SkinInfo, nf: vec3f, px: f32, press: f32)
   red += 0.30 * ramp(12.5, 16.5, s.b.z) * ramp(2.9, 4.1, abs(s.b.x)) * (1.0 - s.toeW);
   red += 0.24 * sole * ramp(13.0, 16.0, s.b.z);
   red += 0.18 * (exp(-dot(s.l - vec3f(3.0, 7.9, 6.0), s.l - vec3f(3.0, 7.9, 6.0)) / 1.6) + exp(-dot(s.l - vec3f(-3.0, 6.95, 4.75), s.l - vec3f(-3.0, 6.95, 4.75)) / 1.6));
+  // ひざ頭はわずかに赤みを帯び、裏側と内ももは白い
+  red += 0.20 * exp(-dot((s.l - vec3f(0.0, 47.6, 9.2)) / vec3f(2.6, 3.0, 2.6), (s.l - vec3f(0.0, 47.6, 9.2)) / vec3f(2.6, 3.0, 2.6))) - 0.10 * ramp(50.0, 62.0, s.l.y);
   red = red * C.w * (0.82 + 0.35 * n2);
   var hem = B.x * (0.62 + 0.16 * n1 + 0.13 * n2 + 0.07 * n3) + red * 0.5 * B.x;
   var mel = A.w * (1.0 + 0.10 * n1 + 0.09 * n3 + 0.05 * n4) * mix(1.0, 0.55, sole);

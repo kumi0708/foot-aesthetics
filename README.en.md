@@ -69,6 +69,7 @@ From left: slender, standard, toned and full. Pick one of six body types, then a
 |---|---|
 | Overall | Fullness. As it rises, tendons, ankle bones and the hollow of the arch soften |
 | Calf | Thickness, fullness at the back, inner and outer bulge, height of the bulge, thickness below the knee |
+| Knee and thigh | Thigh thickness, fullness at the front, back, inside and outside, knee thickness, kneecap definition |
 | Ankle | Thickness, Achilles definition, ankle bone prominence |
 | Foot | Length, width, instep, arch, ball, outer edge, heel padding and roundness |
 | Toes | Thickness, pad fullness, length, second toe length, spread |
@@ -83,7 +84,9 @@ No prepared animation is played back. Muscle and tendon forces pull the bones to
 
 **Walking**: a planted foot rolls over the floor on two rounded surfaces, the heel and the ball. The tilt stops changing while the sole is flat, so the speed does not jump when the pivot moves from heel to ball. The swinging foot follows a fifth-degree curve that matches position, speed and acceleration at lift-off and landing, so it already moves with the floor when it touches down. Both feet land close to a single line.
 
-**Standing**: one leg carries the weight with a straight lower leg, while the other knee relaxes and its heel lifts. In the weight shift motion, the supporting leg changes over a 7-second cycle.
+**Knees and thighs**: both legs hang from one pelvis. The hips sit at the height where the supporting leg is almost straight, and each thigh points from its knee to its hip. Knee angles therefore follow from the motion of the shins instead of being set for each motion. In the walk they range from about 4 to 44 degrees.
+
+**Standing**: one leg carries the weight and stays straight, while the other knee relaxes and its heel lifts. In the weight shift motion, the supporting leg changes over a 7-second cycle.
 
 | ![Skeleton, standing](docs/images/tech/bones-stand.jpg) | ![Skeleton, on tiptoe](docs/images/tech/bones-tiptoe.jpg) |
 |:---:|:---:|
@@ -274,14 +277,14 @@ MacBook Air (Apple M2, 10-core GPU), macOS 27.0.1, headless Chrome 159, 1920×10
 
 | Condition | Internal resolution | GPU time | Wall time per frame |
 |---|---|---|---|
-| Bare feet, moving | 768×432 | 15.6 ms | 17.0 ms |
-| Jewelry, moving | 768×432 | 17.5 ms | 18.5 ms |
-| Tights, moving | 768×432 | 17.8 ms | 19.1 ms |
-| Stilettos, moving | 768×432 | 20.1 ms | 21.3 ms |
-| Shoes, stockings and anklets, moving | 768×432 | 22.1 ms | 24.6 ms |
-| Bare feet, physics at rest | 1920×1080 | 73.5 ms | 77.5 ms |
+| Bare feet, moving | 768×432 | 10.7 ms | 11.9 ms |
+| Jewelry, moving | 768×432 | 11.5 ms | 12.8 ms |
+| Tights, moving | 768×432 | 12.0 ms | 13.7 ms |
+| Stilettos, moving | 768×432 | 11.4 ms | 12.3 ms |
+| Shoes, stockings and anklets, moving | 768×432 | 12.8 ms | 14.3 ms |
+| Bare feet, physics at rest | 1920×1080 | 36.1 ms | 38.1 ms |
 
-The legs now fill more of the frame and the noise filter for motion is stronger, so GPU time at the same internal resolution is 2 to 5 ms higher than in the previous version.
+These were measured in the full view, from toes to thighs. Earlier versions of this table used a closer view of the feet, so the numbers cannot be compared directly. GPU time rises as the camera moves closer to the feet or shoes.
 
 In the full interface, with the internal resolution adjusted automatically, four seconds of walking gave the following (60 Hz). The phone row emulates a phone screen size in Chrome on the same Mac. It is not the speed of a real phone.
 
@@ -289,7 +292,7 @@ In the full interface, with the internal resolution adjusted automatically, four
 |---|---|---|
 | Desktop 1440×860, bare feet | 732×437 | 60 fps |
 | Desktop 1440×860, stilettos | 732×437 | 60 fps |
-| Desktop 1440×860, shoes, tights and anklets | 648×387 | 60 fps |
+| Desktop 1440×860, shoes, tights and anklets | 732×437 | 60 fps |
 | Phone size 390×844: bare feet, stilettos, all layers | automatic | 60 fps |
 
 Saving a 4K image of bare feet took about 30 seconds.
@@ -304,8 +307,8 @@ npm test
 npm run test:gpu
 ```
 
-- `npm test` (20 tests): saving and validating settings, undo, shape coefficients, presets and size checks.
-- `npm run test:gpu` (93 tests): uses your installed Chrome to check joint error and NaN across all motions, fitting and removing shoes, standing, walking, shoes and tights at the thinnest and fullest body shapes, overlap between foot and shoe while they come on and off, chips in the rim of an empty shoe, still images staying identical when drawn in parts, slipping and lifting of tights, toes sinking into the sole, chain stretch and penetration, poses not jumping when the motion changes, planted feet neither sliding nor bouncing while walking (bare, stilettos, sneakers), the standing pose settling without sway, reproducibility, and rendered output. It needs a GPU, so GitHub Actions does not run it.
+- `npm test` (21 tests): saving and validating settings, undo, shape coefficients, presets and size checks.
+- `npm run test:gpu` (95 tests): uses your installed Chrome to check joint error and NaN across all motions, knee angles and smoothness when standing and walking, fitting and removing shoes, standing, walking, shoes and tights at the thinnest and fullest body shapes, overlap between foot and shoe while they come on and off, chips in the rim of an empty shoe, still images staying identical when drawn in parts, slipping and lifting of tights, toes sinking into the sole, chain stretch and penetration, poses not jumping when the motion changes, planted feet neither sliding nor bouncing while walking (bare, stilettos, sneakers), the standing pose settling without sway, reproducibility, and rendered output. It needs a GPU, so GitHub Actions does not run it.
 
 The worst values seen in the GPU tests were a joint error of 3.1 mm in motion (6.2 mm with physics settings at their limits), 0.1% stretch in total chain length, and 0 mm penetration of the anklet's core into the skin. While a walking foot is on the ground, the vertical acceleration of the heel and the ball peaked at 870 cm/s² (about 2,260 cm/s² at the ball in the previous version).
 
@@ -314,7 +317,7 @@ The worst values seen in the GPU tests were a joint error of 3.1 mm in motion (6
 - **60 fps with a full 1080p internal resolution is not met on the M2 that was measured.** The 60 fps display rate is reached by lowering the internal resolution during motion.
 - In motion, outlines are rebuilt by accumulating low-resolution frames over time. Fast-moving parts and newly uncovered surfaces have too few frames to draw on, so some roughness or blur remains there until movement stops.
 - In motion, reflected jewelry is drawn as a thin tube without individual links or stones, and jewelry is left out of indirect light. Still images compute both in full detail.
-- The legs are modeled up to just below the knee. In wide shots and parts of the walk, the top edge dissolves into the background.
+- The legs are modeled up to mid-thigh. In wide shots, the top edge dissolves into the background. Thighs bend with the knee angle but have no bone or muscle physics, and the movement of soft flesh there is not simulated.
 - While a shoe goes on or comes off, the foot and shoe shapes overlap by up to about 1.3 cm. The skin is pressed to the inside of the leather when drawn, so it does not show outside. No hands are drawn, and undoing the laces or buckle is not shown.
 - In close-ups of an empty ankle boot from above, a few stray pixels can remain deep inside.
 - While walking, the toes can sink up to about 4 mm into the insole for a moment. Skin is drawn no lower than the insole, so it never shows outside the shoe.

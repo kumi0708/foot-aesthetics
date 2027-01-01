@@ -18,6 +18,7 @@ struct FootPose {
   vol: vec4f,    // 距離場ボリュームの原点
   toes: array<ToePose, 5>,
   nailC: array<vec4f, 5>,  // 爪の包含球(足ローカル)
+  knee: vec4f,   // x = ひざの曲がり (rad)
 }
 
 struct Loft { d: f32, theta: f32, s: f32, rho: f32 }
@@ -114,6 +115,24 @@ fn bend(sv: vec2f, s0: f32, len: f32, ang: f32) -> vec2f {
   let x = sv.x - s0; let phi = min(x / R, a); let rest = max(x - len, 0.0);
   let c = cos(phi); let s = sin(phi);
   return vec2f(s0 + (R - v) * s + rest * c, (R - (R - v) * c + rest * s) * sg);
+}
+
+// ひざの曲げ。下腿の座標で、KS から KL の長さをかけて後ろへ曲がる。伸ばした形の座標と、曲げた後の座標を行き来する
+const KS = 42.0; const KL = 9.0; const KZ = 4.9;
+fn kneeStraight(a: f32, l: vec3f) -> vec3f {
+  if (l.y < KS || a < 0.01) { return l; }
+  let v = unbend(vec2f(l.y, KZ - l.z), KS, KL, a); return vec3f(l.x, v.x, KZ - v.y);
+}
+fn kneeBent(a: f32, q: vec3f) -> vec3f {
+  if (q.y < KS || a < 0.01) { return q; }
+  let v = bend(vec2f(q.y, KZ - q.z), KS, KL, a); return vec3f(q.x, v.x, KZ - v.y);
+}
+// 伸ばした形での勾配を、曲げた後の向きへ直す。q は伸ばした座標
+fn kneeTurn(a: f32, q: vec3f, g: vec3f) -> vec3f {
+  if (q.y < KS || a < 0.01) { return g; }
+  let ph = min((q.y - KS) / KL, 1.0) * a; let c = cos(ph); let s = sin(ph); let R = KL / a;
+  let gs = g.y * select(1.0, R / max(R - (KZ - q.z), 2.0), q.y < KS + KL); let gv = -g.z;
+  return vec3f(g.x, gs * c - gv * s, -(gs * s + gv * c));
 }
 
 struct ToeLocal { p: vec3f, q: vec3f }  // p = (横, 上, 軸)

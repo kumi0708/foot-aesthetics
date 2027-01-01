@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BODIES, bodyOf, bodyPatch, FLESH, legFlesh, legRoom } from '../../src/anatomy/body.ts';
+import { BODIES, bodyOf, bodyPatch, FLESH, legFlesh, legRoom, thighFlesh } from '../../src/anatomy/body.ts';
 import { buildFootShape, HEADER, LOFTS, MAX_ROWS, ROW_STRIDE, TABLE_FLOATS } from '../../src/anatomy/shape.ts';
 import { buildSkeleton, BONES, SKEL_VEC4 } from '../../src/anatomy/skeleton.ts';
 import { defaultState } from '../../src/core/state.ts';
@@ -36,7 +36,8 @@ test('趾は5本で、母趾から小趾へ順に短くなり、第2趾から外
 test('同じ設定からは同じ形状ができる', () => { assert.deepEqual(buildFootShape(base).tables, buildFootShape({ ...base }).tables); });
 test('肉付きの各項目は、それぞれ形を変える', () => {
   const t0 = buildFootShape(base).tables;
-  for (const k of Object.keys(FLESH) as (keyof typeof FLESH)[]) { if (k === 'malleolus') continue; const c = RULES.get(`anatomy.${k}`) as { max: number }; assert.ok(c, k); assert.notDeepEqual(buildFootShape({ ...base, [k]: c.max }).tables, t0, k); }
+  for (const k of Object.keys(FLESH) as (keyof typeof FLESH)[]) { if (k === 'malleolus' || k === 'kneecap') continue;   // 断面表ではなく、シェーダーへ直接渡す
+    const c = RULES.get(`anatomy.${k}`) as { max: number }; assert.ok(c, k); assert.notDeepEqual(buildFootShape({ ...base, [k]: c.max }).tables, t0, k); }
 });
 test('ふくらはぎと足首の太さは別々に効き、標準では立ち幅を変えない', () => {
   const calf = { ...base, calf: 1.2 }, ankle = { ...base, ankle: 1.15 };
@@ -46,4 +47,18 @@ test('ふくらはぎと足首の太さは別々に効き、標準では立ち�
 test('体型のひな形は範囲内にあり、選んだ体型を見分けられる', () => {
   for (const b of BODIES) { const a = { ...base, ...bodyPatch(b.id) }; assert.equal(bodyOf(a), b.id); for (const [k, v] of Object.entries(bodyPatch(b.id))) { const c = RULES.get(`anatomy.${k}`) as { min: number; max: number }; assert.ok(v >= c.min && v <= c.max, `${b.id}.${k}`); } }
   assert.equal(bodyOf(base), 'standard'); assert.equal(bodyOf({ ...base, calf: 1.01 }), undefined);
+});
+
+test('太ももは、ひざから上へ滑らかに太くなり、どの体型でも距離場の箱に収まる', () => {
+  const at = (k: 'min' | 'max') => ({ ...base, ...Object.fromEntries(Object.keys(FLESH).map((n) => { const r = RULES.get(`anatomy.${n}`) as { min: number; max: number }; return [n, r[k]]; })) });
+  const rows = (a: typeof base, id: number) => { const t = buildFootShape(a).tables, o = id * (HEADER + MAX_ROWS * ROW_STRIDE) + HEADER; return Array.from({ length: 36 }, (_, i) => [...t.slice(o + i * ROW_STRIDE, o + (i + 1) * ROW_STRIDE)]); };
+  for (const a of [base, at('min'), at('max'), ...BODIES.map((b) => ({ ...base, ...bodyPatch(b.id) }))]) {
+    const r = rows(a, LOFTS - 1).map((x) => (x[2]! + x[3]!) / 2);
+    assert.ok(r.every((x) => x > 2.5 && x < 9), r.join()); assert.ok(r[33]! > r[13]! * 1.12, `${r[33]} ${r[13]}`);
+    // 隣り合う断面の太さの変わり方が急でない(段や節が出ない)
+    for (let i = 2; i < r.length; i++) assert.ok(Math.abs(r[i]! - 2 * r[i - 1]! + r[i - 2]!) < 0.16, `${i}: ${r[i]}`);
+    // 前側の範囲には、ひざ頭などの余白 1.05cm が含まれる
+    for (const [x0, x1, z0, z1] of buildFootShape(a).legBox) assert.ok(x0 > -12.3 && x1 < 8.3 && z0 > -5.6 && z1 - 1.05 < 13.9, [x0, x1, z0, z1].join());
+  }
+  assert.ok(thighFlesh(at('max'), 66).front > thighFlesh(base, 66).front);
 });

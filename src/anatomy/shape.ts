@@ -3,7 +3,7 @@
  * 解剖学的な横断面を足軸に沿って並べ、周方向・軸方向とも C2 連続の曲面として WGSL 側で評価する。
  */
 import { naturalSpline, prefilter } from './spline.ts';
-import { footFlesh, legFlesh, toeFlesh, type Flesh } from './body.ts';
+import { footFlesh, legFlesh, thighFlesh, toeFlesh, type Flesh } from './body.ts';
 
 export interface AnatomyParams extends Flesh {
   /** 足長 (cm) */ length: number;
@@ -19,7 +19,7 @@ export interface AnatomyParams extends Flesh {
 
 export const THETA = 24;
 export const ROW_STRIDE = THETA + 4;
-export const LOFTS = 7;
+export const LOFTS = 8;
 export const HEADER = 8;
 export const MAX_ROWS = 40;
 export const TABLE_FLOATS = LOFTS * (HEADER + MAX_ROWS * ROW_STRIDE);
@@ -106,6 +106,8 @@ const D = Math.PI / 180;
 export interface FootShape {
   tables: Float32Array;
   toes: ToeDef[];
+  /** すね側・太もも側を囲む範囲 [x最小, x最大, z最小, z最大](下腿の座標) */
+  legBox: [number, number, number, number][];
   scale: number;
   params: AnatomyParams;
 }
@@ -162,11 +164,34 @@ export function buildFootShape(a: AnatomyParams): FootShape {
       [34.0, 0.12, 4.34, 3.72, 3.76, 3.46, 5.2, 1.95, 1.95, 2.0, 2.0],
       [38.0, 0.06, 4.5, 3.42, 3.5, 3.66, 4.3, 1.98, 1.95, 1.95, 1.95],
       [42.0, 0.0, 4.7, 3.42, 3.5, 3.92, 3.75, 2.0, 2.0, 1.95, 1.95],
-      [48.0, 0.0, 4.9, 3.8, 3.8, 4.2, 3.9, 2.0, 2.0, 2.0, 2.0],
+      [48.0, -0.04, 4.94, 4.06, 3.98, 4.22, 4.16, 2.0, 2.0, 2.0, 2.0],
     ].map((r) => {
       // 太さの倍率は足関節より上だけに効かせ、足部との接続を保つ
       const f = legFlesh(a, r[0]!);
       return [f.y, r[1]!, r[2]!, r[3]! * f.inner, r[4]! * f.outer, r[5]! * f.front, r[6]! * f.back, r[7]!, r[8]!, f.backExp(r[9]!), f.backExp(r[10]!)];
+    }) as Section[],
+  };
+  // ひざから太もも。すねの座標のまま真っすぐ上へ延ばした形で、ひざの曲げは描く時に加える。股関節へ向かって外へ開く
+  const thigh: Loft = {
+    step: 1,
+    cap0: null,
+    cap1: null,
+    //  y    cx    cz    内    外    前    後
+    sections: [
+      [34.0, 0.12, 4.34, 3.72, 3.76, 3.46, 5.2, 1.95, 1.95, 2.0, 2.0],
+      [38.0, 0.06, 4.5, 3.5, 3.56, 3.72, 4.42, 1.98, 1.95, 1.97, 1.97],
+      [41.5, 0.02, 4.72, 3.72, 3.78, 4.0, 4.06, 2.05, 2.02, 2.04, 2.04],
+      [45.0, 0.0, 4.88, 4.02, 3.98, 4.14, 4.06, 2.12, 2.08, 2.14, 2.14],
+      [48.0, -0.04, 4.94, 4.06, 3.98, 4.22, 4.16, 2.1, 2.06, 2.12, 2.12],
+      [51.5, -0.2, 5.0, 4.22, 4.2, 4.52, 4.46, 2.03, 2.0, 2.05, 2.05],
+      [55.5, -0.56, 5.12, 4.74, 4.74, 5.04, 5.06, 1.99, 1.98, 2.0, 2.0],
+      [60.0, -1.1, 5.28, 5.46, 5.44, 5.56, 5.78, 1.98, 1.98, 1.99, 1.99],
+      [64.5, -1.66, 5.42, 6.08, 6.02, 5.94, 6.42, 1.98, 1.98, 1.98, 1.98],
+      [69.0, -2.16, 5.5, 6.52, 6.48, 6.18, 6.94, 1.98, 1.98, 1.98, 1.98],
+      [73.0, -2.5, 5.55, 6.8, 6.76, 6.3, 7.3, 1.98, 1.98, 1.98, 1.98],
+    ].map((r) => {
+      const f = thighFlesh(a, r[0]!);
+      return [r[0]!, r[1]!, r[2]!, r[3]! * f.inner, r[4]! * f.outer, r[5]! * f.front, r[6]! * f.back, ...r.slice(7)];
     }) as Section[],
   };
   // 足指: 全体の太さと、指先の腹のふくらみ
@@ -221,7 +246,12 @@ export function buildFootShape(a: AnatomyParams): FootShape {
   hallux.sections = hallux.sections.map((r) => [r[0] * tl, r[1], r[2], ...thick(r, toe.width, 3.4, 5.1), ...r.slice(7)]) as Section[];
   hallux.cap1 = [5.62 * tl, 0.98, 2.25];
 
-  const lofts = [body, leg, hallux, ...kLesser.map((k, i) => lesser(k, tips[i + 1]!))];
+  const lofts = [body, leg, hallux, ...kLesser.map((k, i) => lesser(k, tips[i + 1]!)), thigh];
+  // 光線が脚の外を無駄に進まないよう、体型ごとの実寸で囲む。前側はひざ頭のぶんを足す
+  const legBox = [[12, 52], [47, 74]].map(([y0, y1]) => {
+    const r = [...leg.sections, ...thigh.sections].filter((s) => s[0] >= y0! && s[0] <= y1!), m = 0.35;
+    return [Math.min(...r.map((s) => s[1] - s[4])) - m, Math.max(...r.map((s) => s[1] + s[3])) + m, Math.min(...r.map((s) => s[2] - s[6])) - m, Math.max(...r.map((s) => s[2] + s[5])) + m + 0.7] as [number, number, number, number];
+  });
   const tables = new Float32Array(TABLE_FLOATS);
   lofts.forEach((l, i) => {
     const { header, rows } = bakeLoft(l);
@@ -272,5 +302,5 @@ export function buildFootShape(a: AnatomyParams): FootShape {
     const drop = H - H * Math.pow(1 - Math.pow(half / W, ex), 1 / ex);
     t.nailH[4] = Math.max(half * 1.12, ((half * half) / (2 * drop) + drop / 2) * 0.8);
   });
-  return { tables, toes, scale: a.length / 24, params: a };
+  return { legBox, tables, toes, scale: a.length / 24, params: a };
 }

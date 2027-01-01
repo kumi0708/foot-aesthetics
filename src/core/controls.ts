@@ -24,6 +24,8 @@ export const STUDIOS: Studio[] = [
     head('体型'), { k: 'info', id: 'bodies' }, r('anatomy.volume', '全体の肉付き', 0.85, 1.2, 0.01, '×'),
     head('ふくらはぎ'), r('anatomy.calf', '太さ', 0.8, 1.25, 0.01, '×'), r('anatomy.calfBack', '後ろの張り', 0.85, 1.2, 0.01, '×'), r('anatomy.calfIn', '内側のふくらみ', 0.85, 1.15, 0.01, '×'), r('anatomy.calfOut', '外側のふくらみ', 0.85, 1.15, 0.01, '×'),
     r('anatomy.calfPos', 'ふくらみの高さ', -2, 2.5, 0.1, 'cm'), r('anatomy.knee', 'ひざ下の太さ', 0.85, 1.2, 0.01, '×'),
+    head('ひざ・太もも'), r('anatomy.thigh', '太ももの太さ', 0.8, 1.22, 0.01, '×'), r('anatomy.thighFront', '前ももの張り', 0.85, 1.15, 0.01, '×'), r('anatomy.thighBack', '裏ももの張り', 0.85, 1.15, 0.01, '×'), r('anatomy.thighIn', '内もものふくらみ', 0.85, 1.12, 0.01, '×'), r('anatomy.thighOut', '外もものふくらみ', 0.85, 1.15, 0.01, '×'),
+    r('anatomy.kneeSize', 'ひざの太さ', 0.88, 1.12, 0.01, '×'), r('anatomy.kneecap', 'ひざ頭の出方', 0, 1.6, 0.01),
     head('足首'), r('anatomy.ankle', '足首の太さ', 0.85, 1.2, 0.01, '×'), r('anatomy.achilles', 'アキレス腱のくびれ', 0, 1.6, 0.01), r('anatomy.malleolus', 'くるぶしの出方', 0, 1.6, 0.01),
     head('足'), r('anatomy.length', '足の長さ', 21, 27, 0.1, 'cm'), r('anatomy.width', '足幅', 0.88, 1.15, 0.01, '×'), r('anatomy.instep', '甲の厚み', 0.9, 1.12, 0.01, '×'), r('anatomy.arch', 'アーチの高さ', 0.5, 1.5, 0.01, '×'),
     r('anatomy.ball', '母指球のふくらみ', 0.93, 1.08, 0.01, '×'), r('anatomy.outer', '小指側の肉付き', 0.93, 1.08, 0.01, '×'), r('anatomy.heelPad', 'かかとの肉付き', 0.9, 1.1, 0.01, '×'), r('anatomy.heelRound', 'かかとの丸み', 0.85, 1.15, 0.01, '×'),

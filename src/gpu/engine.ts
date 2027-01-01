@@ -51,15 +51,15 @@ import finalizeSrc from '../shaders/finalize.wgsl?raw';
 import { StructLayout } from './layout.ts';
 import { ShaderLib, type Kernel, type Resource } from './kernel.ts';
 import { GpuTimer } from './timer.ts';
-import { LEG_ONLY, legRoom, malleolusShift, relief } from '../anatomy/body.ts';
+import { LEG_ONLY, legRoom, malleolusShift, relief, thighFlesh } from '../anatomy/body.ts';
 import { buildFootShape, TABLE_FLOATS, type FootShape } from '../anatomy/shape.ts';
 import { LookLayout, packLook } from '../core/look.ts';
 import { defaultState, type State } from '../core/state.ts';
 import { CLOTH_NODES, Physics, SOFT_NODES } from './physics.ts';
 import { buildSkeleton, schedule, SKEL_VEC4 } from '../anatomy/skeleton.ts';
 
-/** ひざ下までの下腿の距離場(0.2cm 間隔) */
-const LEG = [60, 172, 80] as const;
+/** すねから太ももまでの距離場(横と前後 0.25cm、上下 0.42cm 間隔) */
+const LEG = [84, 144, 80] as const;
 export const VOL = { cnx: 32, cny: 72, cnz: 72, vox: 0.1 };
 export const FrameLayout = new StructLayout('Frame', {
   viewProj: 'mat4x4f', invViewProj: 'mat4x4f', prevViewProj: 'mat4x4f',
@@ -67,8 +67,8 @@ export const FrameLayout = new StructLayout('Frame', {
   res: 'vec4f', jitter: 'vec4f', misc: 'vec4f', lens: 'vec4f',
   foot: ['vec4f', 2], footS: ['vec4f', 2], strip: 'vec4f', // strip.x = 照明の計算を始める行
 });
-export const ShapeLayout = new StructLayout('Shape', { tendon: 'vec4f', nail: ['vec4f', 5], nailH: ['vec4f', 5], toeRest: ['vec4f', 5], toeLen: ['vec4f', 2] });
-export const POSE_FLOATS = 100;
+export const ShapeLayout = new StructLayout('Shape', { tendon: 'vec4f', nail: ['vec4f', 5], nailH: ['vec4f', 5], toeRest: ['vec4f', 5], toeLen: ['vec4f', 2], legBox: ['vec4f', 2] });
+export const POSE_FLOATS = 104;
 const SHOE_DIM = [112, 224, 288] as const;
 const SHOE_SLICES = 72;
 
@@ -192,7 +192,7 @@ export class Engine {
     this.ctx = this.canvas.getContext('webgpu')!;
     this.ctx.configure({ device: d, format: fmt, alphaMode: 'opaque' });
     this.timer = new GpuTimer(d);
-    const consts = `const CNX = ${VOL.cnx}u; const CNY = ${VOL.cny}u; const CNZ = ${VOL.cnz}u; const VOX = ${VOL.vox};\n// ジュエリーのバッファ配置\nconst LVOX = 0.2; const LDIM = vec3u(${LEG.join('u, ')}u); const LEXT = vec3f(LDIM) * LVOX; const LEG0 = vec3f(-6.0, 12.5, -4.2);\nconst LCUT = 13.5; const LTOP = 46.3; const LEGCLOTH = 0.03;\nconst JN = 64u; const JS = 72u; const JRING = 432u;\n`;
+    const consts = `const CNX = ${VOL.cnx}u; const CNY = ${VOL.cny}u; const CNZ = ${VOL.cnz}u; const VOX = ${VOL.vox};\n// ジュエリーのバッファ配置\nconst LVOX = vec3f(0.25, 0.42, 0.25); const LDIM = vec3u(${LEG.join('u, ')}u); const LEXT = vec3f(LDIM) * LVOX; const LEG0 = vec3f(-12.5, 12.5, -5.8);\nconst LCUT = 13.5; const LTOP = 71.5; const LEGCLOTH = 0.03;\nconst JN = 64u; const JS = 72u; const JRING = 432u;\n`;
     const heavy = [common, consts, FrameLayout.wgsl, ShapeLayout.wgsl, LookLayout.wgsl, softSampleSrc, footSrc, shoeSampleSrc, shoeGeoSrc]; const head = ['const SHOE_OPEN = true;\n', ...heavy], worn = ['const SHOE_OPEN = false;\n', ...heavy];
     // 靴の木型は、履いて落ち着いた時点の姿勢から取る
     const lastHead = worn.map((x) => (x === footSrc ? x.replaceAll('pose[', 'poseShoe[') : x));
@@ -276,11 +276,13 @@ export class Engine {
     let smooth = false;
     if (ak !== this.shapeKey) {
       const foot = fk !== this.footKey;
+      this.lookAge = 0;   // 前の体型の輪郭の光を、履歴に残さない
       this.shapeKey = ak; this.footKey = fk;
       this.shape = buildFootShape(s.anatomy);
       const w = ShapeLayout.writer();
-      w.set('tendon', [s.anatomy.tendon * relief(s.anatomy), malleolusShift(s.anatomy), 0, 0]);
+      w.set('tendon', [s.anatomy.tendon * relief(s.anatomy), malleolusShift(s.anatomy), s.anatomy.kneecap * relief(s.anatomy), 4.3 * (thighFlesh(s.anatomy, 48).front - 1)]);
       this.shape.toes.forEach((t, i) => { w.set('nail', [...t.nail, t.nailH[4]], i); w.set('nailH', t.nailH.slice(0, 4), i); w.set('toeRest', [t.rest[1], t.rest[2], t.rest[3], t.rest[0]], i); });
+      this.shape.legBox.forEach((b, i) => w.set('legBox', b, i));
       w.set('toeLen', this.shape.toes.slice(0, 4).map((t) => t.tip), 0); w.set('toeLen', [this.shape.toes[4]!.tip, 0, 0, 0], 1);
       this.device.queue.writeBuffer(this.buf.shape!, 0, w.data);
       this.device.queue.writeBuffer(this.buf.tab!, 0, this.shape.tables as Float32Array<ArrayBuffer>);

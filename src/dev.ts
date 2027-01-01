@@ -41,9 +41,9 @@ try {
     return url;
   };
   // 動いている状態(毎フレーム距離場を更新)での GPU 時間を測る
-  const perf = async (o: { params?: object; scale?: number; still?: boolean }) => {
+  const perf = async (o: { params?: object; view?: number[]; scale?: number; still?: boolean }) => {
     engine.resize(innerWidth, innerHeight, o.scale ?? 1);
-    await capture({ params: o.params ?? {}, frames: 2 });
+    await capture({ params: o.params ?? {}, ...(o.view ? { view: o.view } : {}), frames: 2 });
     const st = merge(defaultState(), o.params ?? {}); const opt = o.still ? { moving: true } : { steps: 1, moving: true };
     // 専用シェーダーの用意と平均の初期化が済むまで空回しする
     for (let i = 0; i < 6; i++) { engine.frame(st, opt); await engine.device.queue.onSubmittedWorkDone(); }
@@ -121,7 +121,15 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     for (let i = 0; i < 300; i += every) { ph.run(st, Math.min(4, every)); for (let k = 4; k < every; k += 4) ph.run(st, Math.min(4, every - k)); out.push({ t: (i + every) / 60, on: ph.don[0], foot: await overlap(), diag: (await ph.diagnose())[0], ...(o.trace ? { pose: Array.from((await readBuffer('pose')).slice(0, 32)), shoe: Array.from((await readBuffer('shoeP')).slice(0, 16)) } : {}) }); if (ph.don[0] === dir) break; }
     return out;
   };
-  (globalThis as any).__fa = { overlap, doffing, simulate, perf, diag: () => engine.physics.diagnose(), ready: true, engine, capture };
+  /** 1コマずつ進めて描き、ひざの曲がり(度)を [左, 右] で記録する(自動テスト用) */
+  const knees = async (o: { params?: object; settle: number; frames: number }) => {
+    const st = merge(defaultState(), o.params ?? {}), ph = engine.physics, out: number[][] = [];
+    engine.apply(st); ph.reset(); ph.time = 0;
+    for (let i = 0; i < o.settle * 60; i += 4) { ph.run(st, 4); if (i % 40 === 0) await engine.device.queue.onSubmittedWorkDone(); }
+    for (let i = 0; i < o.frames; i++) { engine.frame(st, { steps: 1, moving: true }); const d = await readBuffer('pose'), n = d.length / 2; out.push([d[n - 4]!, d[n * 2 - 4]!].map((v) => (v * 180) / Math.PI)); }
+    return out;
+  };
+  (globalThis as any).__fa = { knees, overlap, doffing, simulate, perf, diag: () => engine.physics.diagnose(), ready: true, engine, capture };
 } catch (e) {
   (globalThis as any).__faError = String(e);
   throw e;

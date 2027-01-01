@@ -41,7 +41,7 @@ fn shoeGrad(f: u32, q: vec3f) -> vec3f {
 fn prevPos(f: u32, p: vec3f, si: SkinInfo) -> vec3f {
   // 同じ静止点が前フレームでどこにあったかを一次近似で求める
   let P = pose[f]; let Q = posePrev[f];
-  if (si.legW > 0.5) { return qrot(Q.legQ, si.l) + Q.legP.xyz; }
+  if (si.legW > 0.5) { return qrot(Q.legQ, kneeBent(Q.knee.x, si.l)) + Q.legP.xyz; }
   var b = si.b;
   if (si.toe >= 0) {
     let q2 = toeLocal(Q.toes[si.toe], b);
@@ -82,7 +82,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     let c = cos(si.pitch); let s = sin(si.pitch);
     var gb = sk.grad;
     gb = mix(vec3f(gb.x, gb.y * c + gb.z * s, -gb.y * s + gb.z * c), gb, si.legW);
-    let gw = select(qrot(P.bodyQ, gb), qrot(P.legQ, gb), si.legW > 0.5);
+    let gw = select(qrot(P.bodyQ, gb), qrot(P.legQ, kneeTurn(P.knee.x, si.l, gb)), si.legW > 0.5);
     n = normalize(n - (gw - n * dot(gw, n)));
     N = dirFromFoot(bf, n); rough = sk.rough; alb = sk.albedo; sss = sk.sss; spec = sk.spec;
     pp = fromFoot(bf, prevPos(bf, q, si));
@@ -132,10 +132,10 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     if (tc > 0.0) {
       let q = o + d * tc; let P = pose[bf];
       let gr = volGrad(bf, q, 1u); var n = normalize(gr.xyz);
-      let b = bodyLocal(P, q); let l = legLocal(P, q); let w = ramp(5.0, 9.0, l.y) * ramp(12.5, 9.5, b.z);
+      let b = bodyLocal(P, q); let l = kneeStraight(P.knee.x, legLocal(P, q)); let w = ramp(5.0, 9.0, l.y) * ramp(12.5, 9.5, b.z);
       let rp = mix(sockRest(bf, b), l, w); let sc = sockCoord(rp); let st = clothRead(bf, sc.x, sc.y);
       // 経路に沿う向きと周方向の接線
-      let axis = normalize(mix(qrot(P.bodyQ, vec3f(0.0, 0.0, 1.0)), qrot(P.legQ, vec3f(0.0, -1.0, 0.0)), w));
+      let axis = normalize(mix(qrot(P.bodyQ, vec3f(0.0, 0.0, 1.0)), qrot(P.legQ, kneeTurn(P.knee.x, vec3f(l.x, l.y, KZ), vec3f(0.0, -1.0, 0.0))), w));
       let tu = normalize(cross(n, axis)); let tv = cross(tu, n);
       let ts = textileSurface(bf, sc, st, max(dot(n, -d), 0.0), px / s);
       // 余った布は圧縮方向に細かく波打つ

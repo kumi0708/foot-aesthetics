@@ -52,7 +52,8 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     } }
     m1 /= 9.0; let sg = sqrt(max(m2 / 9.0 - m1 * m1, vec3f(0.0)));
     let mvl = moveS;
-    let k = select(mix(100.0, 1.6, sat(mvl * 0.5)), 2.2, refl);
+    // 設定や体型を変えた直後は、前の輪郭の強い光が残らないよう同じ範囲へ抑える
+    let k = select(mix(select(100.0, 1.6, frame.misc.w < 5.0), 1.6, sat(mvl * 0.5)), 2.2, refl);
     let hs = clamp(ss.rgb, m1 - sg * k - 0.01, m1 + sg * k + 0.01);
     // 動作中は影の移動に追従できるよう、履歴が現在の近傍から離れすぎたら短縮する
     if (frame.jitter.z > 0.5) {
