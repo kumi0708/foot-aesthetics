@@ -22,7 +22,7 @@ fn worn(f: u32, r: vec3f) -> vec3f { return fwd(pose[f], toeTurn(f, r, toeRestAn
 fn ci(f: i32, t: i32, a: i32) -> i32 { return f * CN + clamp(t, 0, CT - 1) * CA + (a + CA) % CA; }
 
 // 布の下地。解析的 SDF を直接評価するので、描画解像度に左右されない
-fn hull(f: u32, p: vec3f) -> f32 { span = SPAN; return footSDF(f, p).hull; }
+fn hull(f: u32, p: vec3f) -> f32 { span = SPAN; taut = true; return footSDF(f, p).hull; }
 
 @compute @workgroup_size(64)
 fn init(@builtin(global_invocation_id) g: vec3u) {

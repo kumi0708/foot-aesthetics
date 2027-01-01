@@ -24,7 +24,7 @@ export const LOOKS: LookPreset[] = [
     nails: nails({ finish: 'clear', color: '#f1c9bd', opacity: 0.4 }), 
     photo: { floor: 'marble', floorColor: '#efe9e2', bg: '#cfc3b6', bg2: '#8d7f72', fstop: 8, envPower: 0.26, lights: [{ az: 24, el: 38, power: 16, kelvin: 5300, w: 80, h: 90 }, { power: 5.5 }, { power: 20 }, { power: 6 }] } } },
   { id: 'silk', name: 'Silk Elegance', ja: '薄絹と逆光', view: [-98, 25, 124, 1.5, 29, 9, 24, 0.6], patch: {
-    textile: both({ type: 'stocking', color: '#120f10', denier: 20, gloss: 0.7, back: 'seam' }), nails: nails({ finish: 'gel', color: '#7d1022' }),
+    textile: both({ type: 'stocking', color: '#120f10', denier: 20, gloss: 0.5, back: 'seam' }), nails: nails({ finish: 'gel', color: '#7d1022' }),
     photo: { floor: 'cloth', floorColor: '#5a4a52', bg: '#7a6d70', bg2: '#2a2427', fstop: 5.6, envPower: 0.16, lights: [{ az: -26, el: 30, power: 30, kelvin: 5000 }, { az: 96, el: 20, power: 9 }, { az: 168, el: 34, power: 31, kelvin: 5900 }, { power: 7 }] } } },
   { id: 'motion', name: 'Motion Beauty', ja: 'バレエのように', view: [-107.5, 24, 118.4, 2, 29, 11, 24.5, 0.66], patch: {
     motion: { mode: 'pointe', amount: 0.85, speed: 1 }, nails: nails({ finish: 'gloss', color: '#d9a3a0' }), anklet: both({ type: 'slim', metal: 'rose', charm: 'none', thickness: 1.2, slack: 12 }),

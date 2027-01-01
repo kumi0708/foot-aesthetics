@@ -8,6 +8,7 @@ export const NAIL_FINISH = ['none', 'clear', 'gloss', 'matte', 'gel', 'pearl', '
 export const NAIL_ART = ['none', 'gradient', 'stripe', 'dots', 'marble', 'flower'] as const;
 export const TEXTILE_TYPE = ['none', 'stocking', 'tights'] as const;
 export const TEXTILE_BACK = ['none', 'seam', 'cuban'] as const;
+export const TEXTILE_TOE = ['sheer', 'reinforced'] as const;
 export const TEXTILE_PATTERN = ['plain', 'fishnet', 'dots', 'lace'] as const;
 export const SHOE_TYPE = ['none', 'stiletto', 'pumps', 'heelSandal', 'openToe', 'ballet', 'sneaker', 'bootie', 'wedge', 'clearHeel', 'flatSandal'] as const;
 export const SHOE_MATERIAL = ['enamel', 'leather', 'suede', 'satin', 'resin', 'metallic', 'rubber'] as const;
@@ -22,6 +23,7 @@ export interface Textile {
   type: (typeof TEXTILE_TYPE)[number]; pattern: (typeof TEXTILE_PATTERN)[number]; color: string;
   /** 後ろの縫い目とかかとの当て布 */
   back: (typeof TEXTILE_BACK)[number];
+  toe: (typeof TEXTILE_TOE)[number];
   denier: number; transmission: number; fiber: number; density: number; gloss: number; stretch: number; friction: number;
 }
 export interface Shoe {
@@ -56,7 +58,7 @@ export interface State {
 }
 
 const nail = (): Nail => ({ finish: 'gel', color: '#b3202e', color2: '#f3d9c8', art: 'none', opacity: 0.95, film: 1, rough: 0.1 });
-const textile = (): Textile => ({ type: 'none', pattern: 'plain', back: 'none', color: '#0d0c0e', denier: 20, transmission: 0.6, fiber: 0.5, density: 0.6, gloss: 0.4, stretch: 0.6, friction: 0.4 });
+const textile = (): Textile => ({ type: 'none', pattern: 'plain', back: 'none', toe: 'sheer', color: '#0d0c0e', denier: 20, transmission: 0.6, fiber: 0.5, density: 0.6, gloss: 0.42, stretch: 0.6, friction: 0.4 });
 const shoe = (): Shoe => ({ type: 'none', material: 'enamel', color: '#0c0b0d', heel: 9, heelWidth: 1, width: 1, size: 1, toe: 0.6, strap: 0.5 });
 const anklet = (): Anklet => ({ type: 'none', metal: 'gold', charm: 'none', height: 10.6, thickness: 1.2, slack: 10, count: 1 });
 const ring = (): ToeRing => ({ on: false, toe: 1, metal: 'gold', color: '#dfe9ff', gem: false, thickness: 1.4, position: 0.45 });

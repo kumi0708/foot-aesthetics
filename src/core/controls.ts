@@ -44,7 +44,7 @@ export const STUDIOS: Studio[] = [
     head('爪の形（全指共通）'), r('nailShape.length', '長さ', 0, 0.5, 0.01, 'cm'), r('nailShape.round', '先端の丸み', 0, 1, 0.01), r('nailShape.thickness', '厚み', 0.5, 2, 0.01, '×'), r('nailShape.cuticle', '甘皮', 0, 1, 0.01) ] },
   { id: 'textile', name: 'Textile', ja: 'タイツ', side: true, ctls: [
     sel('textile.$.type', '種類', [['none', '素足'], ['stocking', 'ストッキング'], ['tights', 'タイツ']]),
-    sel('textile.$.pattern', '編み柄', [['plain', '無地'], ['fishnet', '網目'], ['dots', 'ドット'], ['lace', 'レース']]), sel('textile.$.back', '後ろ', [['none', 'なし'], ['seam', '縫い目'], ['cuban', '縫い目とかかと']]),
+    sel('textile.$.pattern', '編み柄', [['plain', '無地'], ['fishnet', '網目'], ['dots', 'ドット'], ['lace', 'レース']]), sel('textile.$.back', '後ろ', [['none', 'なし'], ['seam', '縫い目'], ['cuban', '縫い目とかかと']]), sel('textile.$.toe', 'つま先', [['sheer', '透ける'], ['reinforced', '補強つき']]),
     col('textile.$.color', '色'), r('textile.$.denier', 'デニール', 5, 150, 1, 'D'),
     head('繊維'), r('textile.$.transmission', '透過率', 0, 1, 0.01), r('textile.$.fiber', '繊維の太さ', 0, 1, 0.01), r('textile.$.density', '編み密度', 0, 1, 0.01), r('textile.$.gloss', '光沢', 0, 1, 0.01),
     head('物性'), r('textile.$.stretch', '伸縮性', 0, 1, 0.01), r('textile.$.friction', '摩擦', 0, 1, 0.01) ] },

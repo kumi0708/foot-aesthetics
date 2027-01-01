@@ -77,8 +77,8 @@ fn main(@builtin(global_invocation_id) g0: vec3u) {
           if (cover > 0.0) {
             s *= 1.0 - 0.88 * cover;   // 糸の束は、滑らかな面のような縁の強い反射を持たない
             let th = dot(T, h); let k = 1.0 / max(al, 0.02);
-            let ks = pow(sqrt(max(1.0 - th * th, 0.0)), k * 1.6) * (k * 0.12 + 0.25) * pow(nh, 3.0);
-            s += fib * ks * (vec3f(0.034) + sqrt(gc.rgb) * 0.05) * (0.5 + 0.7 * pow(1.0 - lh, 2.0)) * ramp(0.04, 0.42, nv);   // 輪郭では層が厚く見え、つやより濃さが勝つ
+            let ks = pow(sqrt(max(1.0 - th * th, 0.0)), k * 3.0) * (k * 0.17 + 0.25) * pow(nh, 3.0);
+            s += fib * ks * (vec3f(0.046, 0.054, 0.067) + sqrt(gc.rgb) * 0.05) * (0.5 + 0.7 * pow(1.0 - lh, 2.0)) * ramp(0.04, 0.42, nv);   // 輪郭では層が厚く見え、つやより濃さが勝つ
           }
           // 遠い床の光沢は、照明の形や光の粒として見えないように消す
           S += min(E * nl * s, inv * vec3f(mix(select(24.0, 9.0, isSkin), 5.0, sat(cover * 3.0)))) * select(1.0, ramp(52.0, 26.0, length(p.xz - vec2f(0.0, 10.0))), id == 1u);

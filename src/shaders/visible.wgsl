@@ -62,9 +62,18 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
   var tf = -1.0;
   if (ray.d.y < 0.0) { tf = -ray.o.y / ray.d.y; }
   if (tf > 0.0 && tf < best && tf < 600.0) { best = tf; id = 1u; }
+  // 趾の隙間に張った布。奥に肌がない画素でも、布だけの面として描く(樹脂の重み = -1 が目印)
+  var tc = -1.0; var webbed = false;
+  for (var f = 0u; f < 2u && HAS_TEX; f++) {
+    if (look.texC[f].w < 0.5 || ((id == 2u || id == 3u) && bf == f)) { continue; }
+    let s = frame.footS[f].x; let o = toFoot(f, ray.o); let d = dirToFoot(f, ray.d);
+    var lo = pose[f].nailC[0].xyz; var hi = lo; for (var i = 1u; i < 5u; i++) { lo = min(lo, pose[f].nailC[i].xyz); hi = max(hi, pose[f].nailC[i].xyz); }
+    let bx = boxHit(o, d, lo - vec3f(1.0, 1.4, 2.6), hi + vec3f(1.0, 0.7, 1.2)); let t1 = min(bx.y, best / s); if (bx.x >= t1 || bx.y < 0.0) { continue; }
+    let h = marchFoot(f, o, d, max(bx.x, 0.0), t1, 1u, 70, 20.0);
+    if (h > 0.0 && h < t1 - 0.01) { best = h * s; bf = f; id = 2u; tc = h; webbed = true; resin = -1.0; }
+  }
   // タイツの層
-  var tc = -1.0;
-  if (HAS_TEX && (id == 2u || id == 3u) && look.texC[bf].w > 0.5) {
+  if (HAS_TEX && !webbed && (id == 2u || id == 3u) && look.texC[bf].w > 0.5) {
     let top = LTOP - 4.5 * cutH;
     tc = marchFoot(bf, toFoot(bf, ray.o), dirToFoot(bf, ray.d), 0.0, best / frame.footS[bf].x + select(0.02, 0.16, id == 3u), 1u, 110, top);
   }

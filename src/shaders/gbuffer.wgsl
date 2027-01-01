@@ -140,7 +140,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
       let axis = normalize(mix(qrot(P.bodyQ, vec3f(0.0, 0.0, 1.0)), qrot(P.legQ, kneeTurn(P.knee.x, vec3f(l.x, l.y, KZ), vec3f(0.0, -1.0, 0.0))), w));
       let tu = normalize(cross(n, axis)); let tv = cross(tu, n);
       let fw = ramp(17.0, 21.5, l.y); let lf = legFit(l, P.knee.x);
-      let fit = vec4f(lf, l.y, w); let ts = textileSurface(bf, sc, mix(st, vec4f(0.0), fw * w), fit, toeCap(rp) * (1.0 - w), max(dot(n, -d), 0.0), px / s);
+      let fit = vec4f(lf, l.y, w); let ts = textileSurface(bf, sc, mix(st, vec4f(0.0), fw * w), fit, vec2f(toeCap(rp), toeSeam(rp)) * (1.0 - w), max(dot(n, -d), 0.0), px / s);
       // 余った布は圧縮方向に細かく波打つ
       let wr = sat(st.w * 4.0 - 0.45) * (1.0 - fw * w); let wv = vnoised(vec3f(sc.y * 1.7, sc.x * 0.9, 3.0)).w;
       let wv2 = vnoised(vec3f(sc.y * 1.1 + 5.0, sc.x * 1.6, 8.0)).w;
@@ -152,10 +152,10 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
       n = normalize(n + tu * ts.dn.x + tv * (ts.dn.y + wrk + fold * fk * 0.17 * ramp(0.1, 0.55, dot(n, -d))));
       let c = sat(ts.cover + crease * 0.14 * (1.0 - ts.cover)); let gap = max(best / s - tc, 0.0);
       let through = (1.0 - c) * ts.inward * exp(-gap * 0.9);
-      let nw = dirFromFoot(bf, n);
+      let nw = dirFromFoot(bf, n); let web = resin < 0.0; if (web) { alb *= 0.22; }   // 布だけの面の奥は、趾の陰
       // 布を二度くぐった光は、糸で散らされて彩度が落ちる
-      alb = mix(alb, vec3f(lum(alb)), 0.62 * sat(c * 1.9)) * through + ts.albedo * c; metal *= 1.0 - c;
-      N = normalize(mix(N, nw, 0.25 + 0.75 * c)); sss *= 1.0 - c; spec *= sq(1.0 - c); coat *= sq(1.0 - c);
+      alb = mix(alb, vec3f(lum(alb)), 0.74 * sat(c * 1.9)) * through + ts.albedo * c; metal *= 1.0 - c;
+      N = normalize(mix(N, nw, select(0.25 + 0.75 * c, 1.0, web))); sss *= 1.0 - c; spec *= sq(1.0 - c); coat *= sq(1.0 - c);
       rough = mix(rough, ts.rough, c);
       cover = c; aniso = ts.spec * (0.30 + 0.70 * c); coatR = select(coatR, 0.05, id == 2u);
       tanW = dirFromFoot(bf, tu); best = tc * s;

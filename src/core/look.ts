@@ -1,5 +1,5 @@
 import { StructLayout } from '../gpu/layout.ts';
-import { ANKLET_TYPE, CHARM, FLOOR, METAL, NAIL_ART, NAIL_FINISH, SHOE_MATERIAL, SHOE_TYPE, TEXTILE_BACK, TEXTILE_PATTERN, TEXTILE_TYPE, type LightDef, type Shoe, type State } from './state.ts';
+import { ANKLET_TYPE, CHARM, FLOOR, METAL, NAIL_ART, NAIL_FINISH, SHOE_MATERIAL, SHOE_TYPE, TEXTILE_BACK, TEXTILE_PATTERN, TEXTILE_TOE, TEXTILE_TYPE, type LightDef, type Shoe, type State } from './state.ts';
 
 export const LookLayout = new StructLayout('Look', {
   skinA: ['vec4f', 2], skinB: ['vec4f', 2], skinC: ['vec4f', 2],
@@ -70,7 +70,7 @@ export function packLook(s: State, outW: number, outH: number): Float32Array {
     w.set('texA', [...hexToLinear(x.color), x.denier], f);
     w.set('texB', [x.transmission, x.fiber, x.stretch, x.friction], f);
     w.set('texC', [x.density, x.gloss, TEXTILE_PATTERN.indexOf(x.pattern), TEXTILE_TYPE.indexOf(x.type)], f);
-    w.set('texD', [TEXTILE_BACK.indexOf(x.back), 0, 0, 0], f);
+    w.set('texD', [TEXTILE_BACK.indexOf(x.back), TEXTILE_TOE.indexOf(x.toe), 0, 0], f);
   });
   s.shoe.forEach((x, f) => {
     const g = shoeGeometry(x);

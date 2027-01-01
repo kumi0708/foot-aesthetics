@@ -180,8 +180,20 @@ fn webCut(b: vec3f) -> f32 {
 }
 
 struct FootD { skin: f32, hull: f32 }
+var<private> taut = false;   // 編地のように、隣り合う趾の先どうしを張って結ぶか
 var<private> span: f32 = 0.95;   // 隣り合う趾の間に渡す幅。編地は広く、靴の木型は狭い
 
+// 張った編地: 隣り合う趾の先を結ぶ、丸い縁の帯。a, b = それぞれの趾の軸で測った同じ点
+fn webbing(i: u32, a: vec3f, b: vec3f) -> f32 {
+  if (a.x * b.x >= 0.0) { return 1e3; }
+  let s0 = a.x / (a.x - b.x); let s = s0 * s0 * (3.0 - 2.0 * s0); let h0 = (2u + i) * LOFT_SIZE; let h1 = h0 + LOFT_SIZE;
+  let r0 = h0 + 8u + (u32(tab[h0]) - 1u) * ROW; let r1 = h1 + 8u + (u32(tab[h1]) - 1u) * ROW;
+  let T = mix(vec4f(tab[r0 + 1u], tab[r0 + 3u], tab[h0 + 5u], tab[h0 + 6u]), vec4f(tab[r1 + 1u], tab[r1 + 3u], tab[h1 + 5u], tab[h1 + 6u]), s);   // 中心の高さ, 半分の厚み, 先の丸みの始まりと長さ
+  let q = mix(a.yz, b.yz, s); let dip = 16.0 * sq(s * (1.0 - s));   // 間の中ほどは、わずかにたわむ
+  // 趾の真上と付け根では効かせず、境目に折れ線を作らない
+  let off = 0.5 * ramp(0.30, 0.0, min(s0, 1.0 - s0)) + 0.5 * ramp(1.8, 0.6, q.y);
+  return (length(vec2f(q.x - T.x, max(q.y - T.z + 0.10 * dip, 0.0) * T.y / T.w)) - T.y * (0.97 - 0.10 * dip)) * 0.9 + off;
+}
 // 皮膚表面と、布・靴型の土台になる滑らかな外包
 fn footSDF(f: u32, p: vec3f) -> FootD {
   let bq = pose[f].bodyQ; let bp = pose[f].bodyP; let lp = pose[f].legP;
@@ -215,13 +227,16 @@ fn footSDF(f: u32, p: vec3f) -> FootD {
   if (d < 1.6 && shape.tendon.x > 0.0) { d -= tendonRelief(f, lp.w, b); }
 
   var toe = 1e3; var toeH = 1e3; let bl = qrot(qinv(bq), p - bp.xyz);
+  var qb = vec3f(0.0); var had = false;
   for (var i = 0u; i < 5u; i++) {
+    let hb = had; let qa = qb; had = false;
     // 趾の付け根は足部とともに動くので、足部の回転を戻した座標のまま距離を測れる
     let far = distance(bl, pose[f].toes[i].base.xyz) - pose[f].toes[i].seg.z - 1.2;
     if (far > 1.2) { toe = min(toe, far); toeH = min(toeH, far); continue; }
     let tp = pose[f].toes[i];
     var q = toeLocal(tp, b0);
     if (q.z < -1.4) { continue; }
+    had = true; qb = q; if (taut && hb && q.z > 0.5) { toeH = smin(toeH, webbing(i - 1u, qa, q), 0.5); }
     // 隣の趾より外側にある断面は、結合幅の外なので距離の下限だけを使う
     let sx = abs(q.x) - 1.5 * tp.base.w;
     if (sx > 1.6) { toe = min(toe, sx); toeH = min(toeH, sx); continue; }
@@ -231,9 +246,11 @@ fn footSDF(f: u32, p: vec3f) -> FootD {
     t += 1.1 * sq(sat((0.9 - q.z) / 2.2));
     t = toeRelief(i, tp, q, t);
     toe = min(toe, t);
-    toeH = smin(toeH, t, span);
+    // 布は趾の先では隣の趾まで張って渡り、付け根では足に沿う。付け根まで広く溶かすと、布がふくらんで段になる
+    if (taut) { t += 1.2 * sq(sat((0.9 - q.z) / 2.2)); }
+    toeH = smin(toeH, t, select(span, mix(0.8, span, ramp(0.9, 2.4, q.z)), taut));
   }
-  let hull = smin(d, toeH, 1.4);
+  let hull = smin(d, toeH, select(1.4, 0.9, taut));
   d = smin(d, toe, 0.85);
   return FootD(d, hull);
 }

@@ -167,8 +167,13 @@ The fabric is treated as a thin layer of light-absorbing yarn. Denier, knit dens
 
 - **Darker outlines**: at grazing angles the view crosses more of the layer, so skin shows through at the center and the outline deepens.
 - **Stretch**: the calf, kneecap and thigh stretch the fabric and look lighter; the slim ankle and the back of the knee look darker.
-- **Toes**: the fabric spans from toe to toe instead of wrapping each one. The reinforced part starts along the base of the toes.
+- **Toes**: the fabric spans from toe to toe instead of wrapping each one. Gaps with no skin behind them are drawn as fabric too. Choose sheer toes that show the nails or a reinforced toe; a fine seam crosses the tips.
+- **Sheen**: the yarn runs around the leg, so highlights stretch along it. Thin knits shine more, thick ones less.
 - **Finishing**: a back seam and heel patch can be chosen. Stockings also get a folded welt at the top.
+
+| ![Sheer toe](docs/images/tech/textile-toe.jpg) | ![Reinforced toe](docs/images/tech/textile-toecap.jpg) |
+|:---:|:---:|
+| Sheer toe | Reinforced toe |
 
 | ![Stockings, 10 den](docs/images/tech/textile-d10.jpg) | ![Tights, 30 den](docs/images/tech/textile-d30.jpg) | ![Tights, 80 den](docs/images/tech/textile-d80.jpg) |
 |:---:|:---:|:---:|
@@ -270,7 +275,7 @@ The toolbar offers before/after comparison, presets (with JSON import and export
 
 ## Source layout
 
-- `src/shaders/` — WGSL (49 files, about 4,200 lines)
+- `src/shaders/` — WGSL (49 files, about 4,300 lines)
 - `src/gpu/` — render and physics passes
 - `src/anatomy/` — skeleton and cross-section coefficients
 - `src/core/`, `src/ui/` — settings, presets, interface
@@ -313,7 +318,7 @@ npm run test:gpu
 ```
 
 - `npm test` (21 tests): saving and validating settings, undo, shape coefficients, presets and size checks.
-- `npm run test:gpu` (96 tests): uses your installed Chrome to check joint error and NaN across all motions, knee angles and smoothness when standing and walking, fitting and removing shoes, standing, walking, shoes and tights at the thinnest and fullest body shapes, overlap between foot and shoe while they come on and off, chips in the rim of an empty shoe, still images staying identical when drawn in parts, slipping and lifting of tights, toes sinking into the sole, chain stretch and penetration, poses not jumping when the motion changes, planted feet neither sliding nor bouncing while walking (bare, stilettos, sneakers), walking outlines staying close to a fully rendered frame, the standing pose settling without sway, reproducibility, and rendered output. It needs a GPU, so GitHub Actions does not run it.
+- `npm run test:gpu` (97 tests): uses your installed Chrome to check joint error and NaN across all motions, knee angles and smoothness when standing and walking, fitting and removing shoes, standing, walking, shoes and tights at the thinnest and fullest body shapes, overlap between foot and shoe while they come on and off, chips in the rim of an empty shoe, still images staying identical when drawn in parts, slipping and lifting of tights, fabric covering the gaps between toes, toes sinking into the sole, chain stretch and penetration, poses not jumping when the motion changes, planted feet neither sliding nor bouncing while walking (bare, stilettos, sneakers), walking outlines staying close to a fully rendered frame, the standing pose settling without sway, reproducibility, and rendered output. It needs a GPU, so GitHub Actions does not run it.
 
 The worst values seen in the GPU tests were a joint error of 3.1 mm in motion (6.2 mm with physics settings at their limits), 0.1% stretch in total chain length, and 0 mm penetration of the anklet's core into the skin. While a walking foot is on the ground, the vertical acceleration of the heel and the ball peaked at 870 cm/s² (about 2,260 cm/s² at the ball in the previous version).
 

@@ -38,3 +38,13 @@ test('趾を限界まで反らしても、甲の肌に趾の血色が帯状に�
     console.log(`  反り ${toeFlex}: 血色の段差 ${step.toFixed(4)}`); assert.ok(step < 0.025, `段差 ${step}`);
   }
 });
+test('タイツは趾の隙間にも張り、足先が1本ずつ分かれて見えない', async () => {
+  // 真上から見て、左右のすぐ近くを布に挟まれた床の画素(趾の間の細い隙間)を数える。布はほぼ黒なので、床の影とは明るさで分かれる
+  const p = await g.pixels({ view: [-6, 60, 24, -6, 1, 20.5, 9], sim: 1, frames: 50, params: { photo: PLAIN, textile: pair({ type: 'tights', denier: 80 }) } }); const n = Math.sqrt(p.length), R = 9;
+  const dark = p.map((c) => c[0]! + c[1]! + c[2]! < 190); let gap = 0;
+  for (let y = 0; y < n; y++) for (let x = R; x < n - R; x++) {
+    const i = y * n + x; if (dark[i]) continue;
+    let l = false, r = false; for (let k = 1; k <= R; k++) { l ||= dark[i - k]!; r ||= dark[i + k]!; } if (l && r) gap++;
+  }
+  const area = dark.filter(Boolean).length; console.log(`  趾の隙間に見える床 ${gap} 画素 / 布 ${area} 画素`); assert.ok(area > 20000); assert.ok(gap < 60, `${gap}`);
+});

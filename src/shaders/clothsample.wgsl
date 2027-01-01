@@ -1,7 +1,7 @@
 // 布の座標系: 下腿の軸 → 踵の円弧 → 足の軸 → つま先のキャップ、を一本の経路 t とし、周方向を theta とする
 const CT = 78; const CA = 40; const CN = 3120;
 const CLEN = 37.75; const CTOP = 22.5; const CCY = 8.2; const CCZ = 10.2; const CR = 5.2;
-const SPAN = 1.7;   // 趾から趾へ布が張り渡る幅
+const SPAN = 1.7;   // 趾の先で、隣の趾と溶け合う幅
 const CZC = 21.4; const CRC = 2.5;
 fn footAxisY(z: f32) -> f32 { return mix(3.0, 1.15, ramp(10.2, 19.0, z)); }
 
@@ -50,6 +50,8 @@ fn toeRestAng() -> array<vec3f, 5> { let r = shape.toeRest; return array<vec3f, 
 fn toeNowAng(f: u32) -> array<vec3f, 5> { return array<vec3f, 5>(pose[f].toes[0].ang.xyz, pose[f].toes[1].ang.xyz, pose[f].toes[2].ang.xyz, pose[f].toes[3].ang.xyz, pose[f].toes[4].ang.xyz); }
 // 趾を覆う補強。付け根の弧に沿って切り替わる。b は立ち姿の足部座標
 fn toeCap(b: vec3f) -> f32 { let x = b.x - 1.6; return ramp(0.10, 0.45, b.z - (19.55 - 0.028 * x * x + 0.085 * min(x, 0.0))); }
+// つま先の縫い目。趾の先を親趾側から小趾側へ横切る
+fn toeSeam(b: vec3f) -> f32 { return ramp(0.075, 0.03, abs(b.y - 0.80 - 0.09 * b.x)) * ramp(20.6, 21.3, b.z + 0.10 * max(-b.x, 0.0) * 3.0); }
 // 足部座標の点 → 布の経路を決めた立ち姿での位置
 fn sockRest(f: u32, b: vec3f) -> vec3f { return toeTurn(f, b, toeNowAng(f), toeRestAng()); }
 // (浮き, 縦ひずみ, 横ひずみ, 皺)
