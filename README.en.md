@@ -1,6 +1,6 @@
 # Foot Aesthetics
 
-[日本語](README.md)
+[日本語](README.md) | English
 
 A real-time artwork that draws feet, skin, nails, hosiery, shoes and jewelry using only mathematics, shaders and GPU physics. It uses no 3D models, no image textures and no canned animation.
 
@@ -8,17 +8,187 @@ A real-time artwork that draws feet, skin, nails, hosiery, shoes and jewelry usi
 
 ![Luxury Fashion](docs/images/luxury.jpg)
 
+| ![Natural Beauty](docs/images/natural.jpg) | ![Silk Elegance](docs/images/silk.jpg) |
+|:---:|:---:|
 | Natural Beauty | Silk Elegance |
-|---|---|
-| ![](docs/images/natural.jpg) | ![](docs/images/silk.jpg) |
-| **Motion Beauty** | **Sculptural Beauty** |
-| ![](docs/images/motion.jpg) | ![](docs/images/sculpture.jpg) |
-| **Nail and skin macro** | **Fishnet tights** |
-| ![](docs/images/macro.jpg) | ![](docs/images/textile.jpg) |
-| **Gemstone anklet** | **Interface** |
-| ![](docs/images/jewelry.jpg) | ![](docs/images/ui.jpg) |
+| ![Motion Beauty](docs/images/motion.jpg) | ![Sculptural Beauty](docs/images/sculpture.jpg) |
+| Motion Beauty | Sculptural Beauty |
 
-Every picture is real output, taken with the app's own save function or as a screenshot, then converted to JPEG for this document.
+Every picture on this page is real output from this program, or data read straight from the GPU and plotted (converted to JPEG).
+
+**Contents**: [Overview](#technology-overview) · [Shape](#shape-a-foot-as-a-distance-field) · [Physics](#physics-from-bones-to-cloth-on-the-gpu) · [Rendering](#rendering-how-one-frame-is-made) · [Materials](#materials-surfaces-from-formulas) · [Shoes](#shoes-a-last-made-from-the-foot) · [Light and floors](#light-and-floors) · [Running it](#running-it) · [Measurements](#measurements) · [Limits](#unmet-goals-and-limitations)
+
+## Technology overview
+
+```mermaid
+flowchart TB
+  subgraph S1["Motion and shape"]
+    direction LR
+    A["Settings, input, camera<br>(CPU)"]
+    B["Physics<br>bones, tissue, cloth, shoes, chains"]
+    C["Distance field update<br>3D texture on a 1 mm grid"]
+    A --> B --> C
+  end
+  subgraph S2["Rendering"]
+    direction LR
+    D["Ray marching<br>visible surface, material"]
+    E["Lighting<br>area, indirect, subsurface"]
+    F["Denoising and<br>accumulation"]
+    G["Develop<br>depth of field, AgX"]
+    D --> E --> F --> G
+  end
+  S1 --> S2
+```
+
+| Area | Techniques |
+|---|---|
+| Base | WebGPU (WGSL compute shaders), TypeScript, Vite. Three.js is used only for camera control and matrix math |
+| Shape | Signed distance fields (SDF), B-spline lofted cross-sections, a sparse 3D field updated only near the surface |
+| Physics | XPBD (bones, soft tissue, cloth, chains), rigid bodies, shape matching. All of it runs on the GPU |
+| Light | Rectangular area lights, GGX, clear coat, one-bounce indirect light, Burley subsurface scattering, refraction, total reflection and dispersion in gems |
+| Noise and resolution | Temporal accumulation, à-trous filter, temporal upscaling. A still view accumulates up to 700 frames |
+| Finish | Depth of field by lens integration, bloom, AgX tone curve |
+
+The CPU handles the page, input, camera, settings and GPU resources. It also rebuilds the coefficient tables behind the shape when a setting changes.
+
+## Shape: a foot as a distance field
+
+The foot is not a polygon mesh. It is a function that returns the distance from any point to the surface. Anatomical cross-sections are lofted together, and toes, nails, ankle bones and tendons are modeled separately. After physics deforms it, only the blocks near the surface are written to a 128×336×288 3D texture per foot (1 mm grid).
+
+| ![Section through a foot. Lines are 2.5 mm apart](docs/images/tech/sdf-foot.jpg) | ![The same section in pumps. Black is the shoe](docs/images/tech/sdf-shoe.jpg) |
+|:---:|:---:|
+| Section through a foot. Lines are 2.5 mm apart | The same section in pumps. Black is the shoe |
+
+Red is inside the foot and blue is outside. The outer lines look irregular because distances far from the surface are estimated conservatively to save work.
+
+## Physics: from bones to cloth on the GPU
+
+No prepared animation is played back. Muscle and tendon forces pull the bones toward a target pose, and soft tissue, cloth, shoes and chains follow.
+
+| ![Skeleton, standing](docs/images/tech/bones-stand.jpg) | ![Skeleton, on tiptoe](docs/images/tech/bones-tiptoe.jpg) |
+|:---:|:---:|
+| Skeleton, standing | Skeleton, on tiptoe |
+| ![Soft tissue lattice. Redder points moved more (full color at 3 mm)](docs/images/tech/soft-tissue.jpg) | ![Cloth grid of the tights](docs/images/tech/cloth-grid.jpg) |
+| Soft tissue lattice. Redder points moved more (full color at 3 mm) | Cloth grid of the tights |
+
+In the skeleton pictures, white lines join body centers to joints, blue dots are moving joints, gray dots are ligaments, yellow is the plantar fascia, red is the Achilles tendon and orange is the tibialis anterior.
+
+| Part | Size per foot | Method |
+|---|---|---|
+| Skeleton | 26 bones plus the tibia, 34 joints and ligaments, 7 tendons, 13 contact points | Rigid-body XPBD. Each 1/60 s is split into 10 substeps (default) |
+| Soft tissue | 1,284 nodes | Tetrahedral edge length, volume, attachment to bone, and contact |
+| Tights | 3,120 nodes (78×40) | Cloth XPBD: stretch, shear, bending, contact and friction with the foot |
+| Shoe | 1 rigid body | Held by the foot while worn. When taken off, the foot leaves along a path with little overlap |
+| Chain | 64 points each | Inextensible loop. Charms are pendulums, bangles are rigid |
+
+| ![Tiptoe](docs/images/tech/motion-tiptoe.jpg) | ![Pointe](docs/images/tech/motion-pointe.jpg) | ![Toe curl](docs/images/tech/motion-curl.jpg) |
+|:---:|:---:|:---:|
+| Tiptoe | Pointe | Toe curl |
+| ![Toe spread](docs/images/tech/motion-spread.jpg) | ![Walking](docs/images/tech/motion-walk.jpg) | ![Ankle circle](docs/images/tech/motion-circle.jpg) |
+| Toe spread | Walking | Ankle circle |
+
+## Rendering: how one frame is made
+
+These are the intermediate results of a single frame in motion, in order.
+
+| ![1. Depth](docs/images/tech/pass-depth.jpg) | ![2. Object type](docs/images/tech/pass-id.jpg) | ![3. Surface normal](docs/images/tech/pass-normal.jpg) |
+|:---:|:---:|:---:|
+| 1. Depth | 2. Object type | 3. Surface normal |
+| ![4. Base color](docs/images/tech/pass-albedo.jpg) | ![5. Direct light (1 sample per pixel)](docs/images/tech/pass-direct.jpg) | ![6. Indirect light](docs/images/tech/pass-indirect.jpg) |
+| 4. Base color | 5. Direct light (1 sample per pixel) | 6. Indirect light |
+| ![7. Specular reflection](docs/images/tech/pass-spec.jpg) | ![8. After denoising and subsurface scattering](docs/images/tech/pass-filtered.jpg) | ![9. Composited and developed](docs/images/tech/pass-final.jpg) |
+| 7. Specular reflection | 8. After denoising and subsurface scattering | 9. Composited and developed |
+
+- **Rays**: each pixel marches through the distance field to the first surface it hits. Coarse fields let rays skip the empty space around shoes.
+- **Lighting**: in motion, one light is picked per pixel in proportion to its contribution. Still images evaluate all four.
+- **Denoising**: past frames are reprojected along the motion, then smoothed by a filter that respects shape edges.
+- **Specialized shaders**: scenes without shoes or cloth switch to versions with that work removed.
+
+### In motion, and after it stops
+
+| ![One frame at 40% internal resolution (before tone mapping)](docs/images/tech/refine-raw.jpg) | ![Shown in motion (after accumulation)](docs/images/tech/refine-live.jpg) | ![After it stops](docs/images/tech/refine-still.jpg) |
+|:---:|:---:|:---:|
+| One frame at 40% internal resolution (before tone mapping) | Shown in motion (after accumulation) | After it stops |
+
+While something moves, the internal resolution drops to keep motion smooth. Once everything is still, the image refines to full detail. Still images are sent to the GPU in small parts, so new motion never waits for a whole one.
+
+## Materials: surfaces from formulas
+
+### Skin
+
+Color comes from the amounts of melanin and hemoglobin. Skin furrows, pores, joint creases and veins are computed, and so is the paling where weight presses on the skin.
+
+| ![Melanin 0.05](docs/images/tech/skin-0.jpg) | ![Melanin 0.27](docs/images/tech/skin-1.jpg) | ![Melanin 0.55](docs/images/tech/skin-2.jpg) | ![Melanin 0.90](docs/images/tech/skin-3.jpg) | ![Melanin 1.35](docs/images/tech/skin-4.jpg) |
+|:---:|:---:|:---:|:---:|:---:|
+| Melanin 0.05 | Melanin 0.27 | Melanin 0.55 | Melanin 0.90 | Melanin 1.35 |
+
+| ![No subsurface scattering](docs/images/tech/sss-0.jpg) | ![With subsurface scattering (maximum setting)](docs/images/tech/sss-1.jpg) |
+|:---:|:---:|
+| No subsurface scattering | With subsurface scattering (maximum setting) |
+
+![Nail and skin macro](docs/images/macro.jpg)
+
+### Nails
+
+Three layers: nail plate, pigmented film and top coat. Pearl uses thin-film interference in mica flakes, and glitter is made of tiny mirrors facing different ways. The patterns are formulas too.
+
+| ![Gel](docs/images/tech/nail-gel.jpg) | ![Matte](docs/images/tech/nail-matte.jpg) | ![Pearl](docs/images/tech/nail-pearl.jpg) | ![Metallic](docs/images/tech/nail-metallic.jpg) |
+|:---:|:---:|:---:|:---:|
+| Gel | Matte | Pearl | Metallic |
+| ![Glitter](docs/images/tech/nail-glitter.jpg) | ![French](docs/images/tech/nail-french.jpg) | ![Marble art](docs/images/tech/nail-marble.jpg) | ![Flower art](docs/images/tech/nail-flower.jpg) |
+| Glitter | French | Marble art | Flower art |
+
+### Tights and stockings
+
+Sheerness is computed from denier, knit density, fiber thickness and how far the cloth is stretched. At grazing angles the yarns overlap and look darker.
+
+| ![Stockings, 10 den](docs/images/tech/textile-d10.jpg) | ![Tights, 30 den](docs/images/tech/textile-d30.jpg) | ![Tights, 80 den](docs/images/tech/textile-d80.jpg) |
+|:---:|:---:|:---:|
+| Stockings, 10 den | Tights, 30 den | Tights, 80 den |
+| ![Fishnet](docs/images/tech/textile-fishnet.jpg) | ![Dots](docs/images/tech/textile-dots.jpg) | ![Lace](docs/images/tech/textile-lace.jpg) |
+| Fishnet | Dots | Lace |
+
+### Jewelry
+
+Rays are traced inside a 65-facet cut, with a different refractive index for red, green and blue to produce the colored fire.
+
+| ![Slim chain with charm](docs/images/tech/jewel-slim.jpg) | ![Double](docs/images/tech/jewel-double.jpg) | ![Rope](docs/images/tech/jewel-rope.jpg) |
+|:---:|:---:|:---:|
+| Slim chain with charm | Double | Rope |
+| ![Diamond](docs/images/tech/jewel-diamond.jpg) | ![Pearl](docs/images/tech/jewel-pearl.jpg) | ![Bangle](docs/images/tech/jewel-bangle.jpg) |
+| Diamond | Pearl | Bangle |
+
+![Gemstone anklet](docs/images/jewelry.jpg)
+
+## Shoes: a last made from the foot
+
+A last is built from the outline of the foot once it has settled at the heel height. The upper, sole, heel and straps are then assembled around it. Change the foot or the heel height and the shoe is rebuilt.
+
+| ![Stiletto, patent](docs/images/tech/shoe-stiletto.jpg) | ![Pumps, patent](docs/images/tech/shoe-pumps.jpg) | ![Heeled sandal, satin](docs/images/tech/shoe-heelSandal.jpg) | ![Open toe, leather](docs/images/tech/shoe-openToe.jpg) | ![Ballet flat, satin](docs/images/tech/shoe-ballet.jpg) |
+|:---:|:---:|:---:|:---:|:---:|
+| Stiletto, patent | Pumps, patent | Heeled sandal, satin | Open toe, leather | Ballet flat, satin |
+| ![Sneaker, leather](docs/images/tech/shoe-sneaker.jpg) | ![Bootie, suede](docs/images/tech/shoe-bootie.jpg) | ![Wedge, leather](docs/images/tech/shoe-wedge.jpg) | ![Clear heel, resin](docs/images/tech/shoe-clearHeel.jpg) | ![Flat sandal, leather](docs/images/tech/shoe-flatSandal.jpg) |
+| Sneaker, leather | Bootie, suede | Wedge, leather | Clear heel, resin | Flat sandal, leather |
+
+Taking the shoes off. The leather flexes and the opening widens. On shoes with straps, the straps open too.
+
+| ![0 s](docs/images/tech/doff-0.jpg) | ![0.8 s](docs/images/tech/doff-1.jpg) | ![1.5 s](docs/images/tech/doff-2.jpg) |
+|:---:|:---:|:---:|
+| 0 s | 0.8 s | 1.5 s |
+| ![2.1 s](docs/images/tech/doff-3.jpg) | ![2.7 s](docs/images/tech/doff-4.jpg) | ![3.6 s](docs/images/tech/doff-5.jpg) |
+| 2.1 s | 2.7 s | 3.6 s |
+
+## Light and floors
+
+Four rectangular area lights and an ambient environment light the scene. The single-light pictures are brightened to make them readable.
+
+| ![Key](docs/images/tech/light-0.jpg) | ![Fill](docs/images/tech/light-1.jpg) | ![Back](docs/images/tech/light-2.jpg) | ![Top](docs/images/tech/light-3.jpg) | ![All](docs/images/tech/light-all.jpg) |
+|:---:|:---:|:---:|:---:|:---:|
+| Key | Fill | Back | Top | All |
+
+| ![Marble](docs/images/tech/floor-marble.jpg) | ![Wood](docs/images/tech/floor-wood.jpg) | ![Glass](docs/images/tech/floor-glass.jpg) | ![Cloth](docs/images/tech/floor-cloth.jpg) |
+|:---:|:---:|:---:|:---:|
+| Marble | Wood | Glass | Cloth |
 
 ## Running it
 
@@ -42,6 +212,8 @@ Open the printed URL in a browser that supports WebGPU. `npm run build` writes a
 
 ## Controls
 
+![Interface](docs/images/ui.jpg)
+
 | Input | Action |
 |---|---|
 | Drag / wheel / right-drag | Orbit / zoom / pan |
@@ -53,35 +225,13 @@ Open the printed URL in a browser that supports WebGPU. `npm run build` writes a
 
 The toolbar offers before/after comparison, presets (with JSON import and export), image export at screen size or 4K (3840×2160), and a full reset. The automatic shoot in Photo moves the camera for about 40 seconds and also saves a video where the browser supports it.
 
-While something moves, the internal resolution drops to keep motion smooth. Once everything is still, the image refines to full detail. Still images are sent to the GPU in small parts, so new motion never waits for a whole one.
+## Source layout
 
-## How it works
-
-```mermaid
-flowchart LR
-  UI[Settings, input, camera] --> P[GPU physics]
-  P --> V[Deformed distance field written to 3D textures]
-  V --> R[Ray marching]
-  R --> L[Area lights, bounce light, transmission, subsurface scattering]
-  L --> T[Temporal accumulation and grading]
-```
-
-| Part | Method |
-|---|---|
-| Foot shape | A distance field built from anatomical cross-sections, with toes, nails, ankle bones and tendons modelled separately |
-| Skeleton | 26 foot bones plus the tibia as rigid bodies, with ligaments, joints and muscle-tendon units solved by XPBD. Poses are reached through actuator forces, never set directly |
-| Soft tissue | Tetrahedral edge, volume, attachment and contact constraints. The compressed shape feeds back into the distance field |
-| Hosiery | A separate XPBD cloth layer. Tension changes the knit and its transparency |
-| Shoes | A last is taken from the settled foot, then the upper, sole and heel are built around it. When a shoe comes off, the foot follows the path with the least overlap, while the leather flexes, the opening widens and the unbuckled strap swings open |
-| Jewelry | Inextensible chains, rigid bangles and pendulum charms. Gems trace refraction, total internal reflection and dispersion |
-| Light | Four rectangular area lights, one-bounce indirect light, layered materials, AgX tone mapping and depth of field |
-
-The CPU handles the interface, input, camera, settings and GPU resources. It also builds the table of shape coefficients when a setting changes. Three.js supplies camera control and matrix math; all drawing calls WebGPU directly.
-
-- `src/shaders/`: WGSL
-- `src/gpu/`: rendering and physics passes
-- `src/anatomy/`: skeleton and cross-section coefficients
-- `src/core/`, `src/ui/`: settings, presets and interface
+- `src/shaders/` — WGSL (48 files, about 3,800 lines)
+- `src/gpu/` — render and physics passes
+- `src/anatomy/` — skeleton and cross-section coefficients
+- `src/core/`, `src/ui/` — settings, presets, interface
+- `scripts/techdocs.ts`, `scripts/docs.ts` — scripts that regenerate the pictures on this page
 
 ## Measurements
 
@@ -105,12 +255,6 @@ In the full interface, with the internal resolution adjusted automatically, the 
 | Shoes, stockings and anklets, walking | 691×389 | 47 to 50 fps |
 
 Saving a 4K image of bare feet took about 24 seconds.
-
-Outline reconstruction in motion, and jewelry reflected in the floor:
-
-![Outlines in motion, before and after](docs/images/edge-compare.jpg)
-
-![Jewelry reflected in the floor, before and after](docs/images/reflection-compare.jpg)
 
 ## Tests
 
