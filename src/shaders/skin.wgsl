@@ -34,7 +34,8 @@ fn skinInfo(P: FootPose, p: vec3f) -> SkinInfo {
       r.pitch = r.near * (t.ang.x * ramp(-0.75, 1.1, r.q.z) + t.ang.y * ramp(t.seg.x - 0.5, t.seg.x + 0.5, r.q.z) + t.ang.z * ramp(t.seg.y - 0.35, t.seg.y + 0.35, r.q.z));
     }
   }
-  r.legW = ramp(5.5, 9.0, r.l.y) * step(r.b.z, 11.0);
+  // ひざを曲げた太ももは、足から見ると甲や趾より前にある。脚の座標で上にあり、脚の太さに収まる点は、前後によらず脚とする
+  r.legW = ramp(5.5, 9.0, r.l.y) * max(step(r.b.z, 11.0), step(14.5, r.l.y) * step(r.l.z, 15.0));
   r.rp = mix(r.rp, r.l, r.legW);
   return r;
 }
@@ -116,7 +117,7 @@ fn skinSurface(f: u32, P: FootPose, s: SkinInfo, nf: vec3f, px: f32, press: f32)
   let yellow = 0.30 * sole + 0.18 * heel + 0.06 + 0.07 * n1 + 0.05 * shin;
 
   // --- 静脈: 甲とくるぶし周り ---
-  let vm = C.z * (1.0 - 0.8 * veil) * max(dors * ramp(8.0, 11.5, s.b.z) * (1.0 - s.toeW) , s.legW * max(0.55 * ramp(19.0, 9.0, s.l.y), 0.5 * ramp(1.2, -0.6, s.l.z - 3.6) * exp(-sq((s.l.y - 43.0) / 7.0)) + 0.22 * ramp(0.5, 3.0, s.l.x))) * (1.0 - sole);
+  let vm = C.z * (1.0 - 0.8 * veil) * max(dors * ramp(8.0, 11.5, s.b.z) * (1.0 - s.toeW) , s.legW * max(0.55 * ramp(19.0, 9.0, s.l.y), 0.20 * ramp(1.2, -0.6, s.l.z - 3.6) * exp(-sq((s.l.y - 43.0) / 7.0)) + 0.22 * ramp(0.5, 3.0, s.l.x) * ramp(44.0, 34.0, s.l.y))) * (1.0 - sole);
   if (vm > 0.01) {
     let wq = p * vec3f(0.62, 0.35, 0.30);
     let wv = vnoised(p * 0.5 + 21.0); let wv2 = vnoised(p * 0.5 + 57.0);

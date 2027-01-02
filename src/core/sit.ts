@@ -7,8 +7,8 @@ export type Seat = (typeof SEATS)[number];
 export const isSeat = (m: string): m is Seat => (SEATS as readonly string[]).includes(m);
 
 const D = Math.PI / 180, ANKLE = [6.6, 5.6] as const, BALL = [1, 16.4] as const, SHIN = [39.9, -0.7] as const, THIGH = 39.5;
-/** 床についたひざの、関節の中心の高さ */
-const KNEEL = 4.4;
+/** 床についたひざの、関節の中心の高さ。up = ひざ立ち, down = 踵に座った時 */
+const KNEEL = { up: 3.1, down: 3.8 };
 /** 片足の節目。z = 前後, up = 母趾球の高さ, tilt = 足底の傾き(踵が上がる向き), toe = 趾の反り, load = 受ける体重 */
 interface Foot { z?: number; up?: number; tilt?: number; toe?: number; load?: number; x?: number; lean?: number; pitch?: number; thigh?: number }
 /** hip = 骨盤の (高さ, 前後)。pitch と thigh を直に決めた足では使わない。shift = 画面の中央へ寄せるために床ごと動かす距離 */
@@ -19,8 +19,8 @@ const KEYS: Record<Seat, Key[]> = {
   // 腰かけへ静かに腰を下ろし、ひざをそろえて両すねを斜めに流す
   sit: [STAND,
     { t: 0.9, hip: [66, -15], both: { load: 1 }, shift: 5 },
-    { t: 1.7, hip: [48.5, -29], r: { load: 0.4 }, l: { load: 0.3, tilt: 6, z: -1 }, shift: 11 },
-    { t: 2.7, hip: [48, -30], r: { z: 4, x: 8.6, lean: 9, load: 0.15, tilt: 3 }, l: { z: -4, x: -7.4, lean: -13, load: 0.1, tilt: 24 }, shift: 12 }],
+    { t: 1.7, hip: [47.8, -29], r: { load: 0.4 }, l: { load: 0.3, tilt: 6, z: -1 }, shift: 11 },
+    { t: 2.7, hip: [47.1, -30], r: { z: 4, x: 8.6, lean: 9, load: 0.15, tilt: 3 }, l: { z: -11, x: -7.4, lean: -13, load: 0.1, tilt: 10 }, shift: 12 }],
   // 右足、左足の順に引いてひざをつき、つま先を寝かせてから、踵の上へ腰を下ろす
   seiza: [STAND,
     { t: 0.55, hip: [80, 0], r: { z: -24, up: 4, tilt: 30, toe: 10, load: 0 }, l: { load: 1.4 }, shift: 8 },
@@ -29,8 +29,8 @@ const KEYS: Record<Seat, Key[]> = {
     { t: 2.4, hip: [43.8, -12.5], r: { z: -69, tilt: 72, toe: 68, load: 0 }, l: { z: -44, up: 6, tilt: 60, toe: 40, load: 0 }, shift: 35 },
     { t: 2.7, hip: [43.7, -12.4], r: { z: -69, tilt: 73, toe: 68, load: 0 }, l: { z: -64, up: 4, tilt: 70, toe: 60, load: 0 }, shift: 37 },
     { t: 2.95, hip: [43.6, -12.4], r: { z: -69, tilt: 74, toe: 68, load: 0 }, l: { z: -69, tilt: 72, toe: 66, load: 0 }, shift: 38 },
-    { t: 3.3, hip: [42, -20], both: { z: -73, up: 8.5, tilt: 92, toe: 16, load: 0, pitch: 96, thigh: 16 }, shift: 40 },
-    { t: 3.75, hip: [37, -28], both: { z: -79, up: 7, tilt: 124, toe: -14, load: 0, pitch: 92, thigh: 40 }, shift: 42 },
+    { t: 3.3, hip: [42, -20], both: { z: -73, up: 7.1, tilt: 92, toe: 16, load: 0, pitch: 96, thigh: 16 }, shift: 40 },
+    { t: 3.75, hip: [37, -28], both: { z: -79, up: 5.3, tilt: 124, toe: -14, load: 0, pitch: 92, thigh: 40 }, shift: 42 },
     { t: 4.8, hip: [19, -50], both: { z: -81, up: 1.3, tilt: 154, toe: -24, load: 0, pitch: 90.5, thigh: 76 }, shift: 42 }],
   // しゃがんでから後ろへ腰を下ろし、ひざを抱える形にそろえる
   hugKnees: [STAND,
@@ -90,13 +90,13 @@ export function seatPose(k: Seat, t: number, idle = 0, amount = 0, soles: readon
   const T = table(k, soles), legs = T.legs.map((c) => c.map((v) => track(T.ts, v, t))) as [number[], number[]];
   const on = Math.min(1, Math.max(0, (t - T.ts.at(-1)! + 0.3) / 0.3)) * amount, w = (p: number, s = 0) => Math.sin((idle / p + s) * 2 * Math.PI);
   if (on > 0) {
-    if (k === 'sit') { legs[1]![2]! += on * 0.13 * (1 - Math.cos((idle / 5.2) * 2 * Math.PI)); legs[0]![4]! += on * 0.10 * (1 - Math.cos((idle / 6.4) * 2 * Math.PI)); }
+    if (k === 'sit') { legs[1]![2]! += on * 0.05 * (1 - Math.cos((idle / 5.2) * 2 * Math.PI)); legs[0]![4]! += on * 0.10 * (1 - Math.cos((idle / 6.4) * 2 * Math.PI)); }
     else if (k === 'hugKnees') for (const f of [0, 1]) legs[f]![4]! += on * 0.13 * (1 - Math.cos((idle / 4.6 + 0.5 * f) * 2 * Math.PI));
     else for (const f of [0, 1]) { legs[f]![8]! += on * 0.008 * w(4.2); legs[f]![4]! += on * 0.05 * w(5.1, 0.3 * f); }
   }
   // 正座でひざをついた脚は、足首の高さが変わっても、ひざを床から離さない
   if (k === 'seiza') for (const f of [0, 1]) {
-    const l = legs[f]!, at = f ? 2.95 : 1.75, a = ankleAt(l[0]!, l[1]!, l[2]!), L = Math.hypot(...SHIN), p = Math.acos((KNEEL - a[0]) / L) - Math.atan2(SHIN[1], SHIN[0]);
+    const l = legs[f]!, at = f ? 2.95 : 1.75, a = ankleAt(l[0]!, l[1]!, l[2]!), L = Math.hypot(...SHIN), s = Math.min(1, Math.max(0, (t - 3.3) / 1.5)), p = Math.acos((KNEEL.up + (KNEEL.down - KNEEL.up) * s * s * (3 - 2 * s) - a[0]) / L) - Math.atan2(SHIN[1], SHIN[0]);
     const e = Math.min(1, Math.max(0, (t - at + 0.25) / 0.25)); l[3]! += (p - l[3]!) * e * e * (3 - 2 * e);
   }
   return { legs, shift: track(T.ts, T.shift, t) };

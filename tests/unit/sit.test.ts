@@ -11,7 +11,7 @@ for (const k of SEATS) test(`${k}: 立った姿から始まり、途中で値が
   for (let t = 0, p = a; t < seatTime(k) + 1; t += 1 / 60) { const q = seatPose(k, t); q.legs.forEach((l, f) => l.forEach((v, c) => { assert.ok(Number.isFinite(v)); assert.ok(Math.abs(v - p.legs[f]![c]!) < 3, `${t} ${c}`); })); p = q; }
 });
 test('正座のひざは、ヒールの有無によらず床の高さに着く', () => {
-  for (const s of [undefined, [soleOf(9, 0), soleOf(9, 0)] as const]) for (const l of seatPose('seiza', 9, 0, 0, s).legs) { const k = kneeAt(ankleAt(l[0]!, l[1]!, l[2]!), l[3]!); assert.ok(Math.abs(k[0] - 4.4) < 0.1, `${k[0]}`); }
+  for (const s of [undefined, [soleOf(9, 0), soleOf(9, 0)] as const]) for (const l of seatPose('seiza', 9, 0, 0, s).legs) { const k = kneeAt(ankleAt(l[0]!, l[1]!, l[2]!), l[3]!); assert.ok(Math.abs(k[0] - 3.8) < 0.1, `${k[0]}`); }
 });
 test('スカートは既定でオフ。古い保存データもオフで補い、世界観を替えても選んだ状態を保つ', () => {
   assert.equal(defaultState().wear.skirt, false); assert.equal(sanitize({}).wear.skirt, false); assert.equal(sanitize({ wear: { skirt: 'x' } }).wear.skirt, false);

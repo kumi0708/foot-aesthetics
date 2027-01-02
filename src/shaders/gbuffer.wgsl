@@ -75,6 +75,27 @@ fn bootPrev(f: u32, h: vec3f) -> vec3f {
   return qrot(Q.sq, kneeBent(vec2f(posePrev[f].knee.x, posePrev[f].touch.x) * (1.0 - Q.z.z), l)) + Q.sp.xyz;
 }
 
+// --- 接地の影 ---
+// 床や座面が、足や脚にどれだけふさがれているか。光の粒から作る影は、動作中は後段でならされて、触れている所の細く濃い影が消える。
+// 近さから直接求めると、粒もぼけもなく、足の重さが床に載って見える
+fn boxed(q: vec3f, lo: vec3f, hi: vec3f) -> vec4f { let c = clamp(q, lo, hi); return vec4f(c, length(q - c)); }
+fn bodyNear(f: u32, w: vec3f) -> f32 {
+  let p = toFoot(f, w); let lo = pose[f].vol.xyz; let b = boxed(p, lo + 0.3, lo + VEXT - 0.3); let l = legOf(f, p); let e = seamTilt(f); let c0 = legOf(f, b.xyz); var d = 1e3;
+  // 足の距離場は継ぎ目より下だけが正しい。上は脚の距離場で測る
+  if (max(l.y - e * (9.0 - l.z), c0.y - e * (9.0 - c0.z)) < LCUT) { d = max(footD(f, b.xyz).x, 0.0) + b.w; }
+  if (pose[f].knee.w > 0.0 && l.y > LCUT - 1.0) { d = min(d, legRaw(f, l, false)); }
+  let S = shoeP[f]; if (HAS_SHOE && S.a.y > 0.5) { let c = boxed(shoeLocal(S, p), SHOE0 + 0.2, SHOE0 + SEXT - 0.2); d = min(d, max(shoeFar(f, c.xyz), 0.0) + c.w); }
+  return d * frame.footS[f].x;
+}
+fn grounding(p: vec3f, n: vec3f) -> f32 {
+  var o = 1.0;
+  for (var f = 0u; f < 2u; f++) {
+    let d1 = bodyNear(f, p + n * 1.4); if (d1 > 7.0) { continue; }
+    let a = 0.34 * (1.0 - sat(bodyNear(f, p + n * 0.45) / 0.45)) + 0.30 * (1.0 - sat(d1 / 1.4)) + 0.22 * (1.0 - sat(bodyNear(f, p + n * 3.2) / 3.2)) + 0.14 * (1.0 - sat(bodyNear(f, p + n * 6.5) / 6.5));
+    o *= 1.0 - 0.72 * a;
+  }
+  return o;
+}
 fn prevPos(f: u32, p: vec3f, si: SkinInfo) -> vec3f {
   // 同じ静止点が前フレームでどこにあったかを一次近似で求める
   let P = pose[f]; let Q = posePrev[f];
@@ -109,7 +130,6 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     let q = toFoot(bf, p); let P = pose[bf];
     let gr = volGrad(bf, q, 0u);
     var n = normalize(gr.xyz);
-    if (gr.w < -0.04) { n = vec3f(0.0, 1.0, 0.0); }
     let si = skinInfo(P, q);
     var press = 0.0;
     if (si.toe >= 0 && si.q.z > 1.5) { press = softToe(bf, u32(si.toe), si.q).w * ramp(0.1, -0.4, si.q.y); }
@@ -237,6 +257,8 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
   if (id == 0u) { mv = vec2f(0.0); best = 1e4; }
   textureStore(gA, g.xy, vec4f(best, f32(id), f32(bf), 0.0));
   textureStore(gN, g.xy, vec4f(N, rough));
+  // 止まっている画では、光の粒を積み上げた正しい影が出るので要らない
+  if (frame.jitter.z > 0.5 && ((id == 1u && dot(p.xz, p.xz) < 1e4) || (HAS_SEAT && id == 7u && part == 0u))) { let o = grounding(p, N); alb *= o; coat *= o; spec *= o; }
   textureStore(gC, g.xy, vec4f(alb, metal));
   textureStore(gM, g.xy, vec4f(mv, sss, spec));
   // 布の接線は、法線まわりの角度1つに詰める

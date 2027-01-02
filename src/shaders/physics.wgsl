@@ -42,7 +42,7 @@ fn seg(t: f32, a: f32, b: f32) -> f32 { return ease((t - a) / (b - a)); }
 fn rot2(r: vec2f, a: f32) -> vec2f { let c = cos(a); let s = sin(a); return vec2f(r.x * c - r.y * s, r.x * s + r.y * c); }
 // 足底の傾き(踵が上がる向きが正)。踵でやわらかく着き、平らに載せ、踵を高く上げて送り出す
 fn walkTilt(ph: f32) -> f32 {
-  let x = fract(ph); return (-9.0 * (1.0 - seg(x, 0.0, 0.16)) + 62.0 * seg(x, 0.30, 0.665) - 71.0 * seg(x, 0.62, 0.965)) * DEG;
+  let x = fract(ph); return (-13.0 * (1.0 - seg(x, 0.0, 0.17)) + 62.0 * seg(x, 0.30, 0.665) - 75.0 * seg(x, 0.62, 0.94)) * DEG;
 }
 // 転がる円の中心。靴では、前底と、ヒールの先端の小さな丸みが床に触れる。中心の高さが半径になる
 fn walkBall(flat: f32) -> vec2f { return vec2f(1.2, 16.6); }
@@ -125,9 +125,10 @@ fn goalFor(f: u32) -> Goal {
       let v0 = vec2f(-r.y, r.x + C.x) * v + vec2f(0.0, -L * sw); let a0 = vec2f(-r.y, r.x + C.x) * acc - r * v * v;
       let p1 = walkRoll(walkTilt(0.0) * kt, flat, base) + vec2f(0.0, L * 0.30); let v1 = vec2f(0.0, -L * sw);
       let u2 = u * u; let u3 = u2 * u; let u4 = u3 * u; let u5 = u4 * u;
+      // 足は床の近くを通って前へ出る。後半は早めに下ろし、踵を床すれすれに滑り込ませる。高いままだと宙を漂って見える
       let e = 4.0 * u * (1.0 - u); let up = sqrt(w);   // 歩き始めと止まり際の小さな一歩でも、足先が床をこすらない高さを残す
       at = p0 * (1.0 - 10.0 * u3 + 15.0 * u4 - 6.0 * u5) + v0 * (u - 6.0 * u3 + 8.0 * u4 - 3.0 * u5) + a0 * (0.5 * u2 - 1.5 * u3 + 1.5 * u4 - 0.5 * u5)
-        + v1 * (-4.0 * u3 + 7.0 * u4 - 3.0 * u5) + p1 * (10.0 * u3 - 15.0 * u4 + 6.0 * u5) + vec2f((3.6 + 1.0 * tall) * up * e * e * e + 1.7 * up * (seg(ph, 0.625, 0.715) - seg(ph, 0.76, 0.96)), 0.0);
+        + v1 * (-4.0 * u3 + 7.0 * u4 - 3.0 * u5) + p1 * (10.0 * u3 - 15.0 * u4 + 6.0 * u5) + vec2f((2.2 + 2.2 * tall) * up * e * e * e * (1.0 - 0.62 * (1.0 - 0.6 * tall) * seg(u, 0.38, 0.80)) + 1.7 * up * (seg(ph, 0.625, 0.715) - seg(ph, 0.74, 0.92)), 0.0);
     }
     // 立っている時の足関節からのずれとして渡す
     g.piv = 0.0; g.lift = at.x - base.x; g.leg.z = at.y - base.y;
@@ -140,7 +141,8 @@ fn goalFor(f: u32) -> Goal {
     // 一本の線の上へ足を運ぶ。遊脚は相手の足首をよけて外を回り、ひざは寄せたまま。すねが内外へ傾く分は足部で打ち消し、足底を床と平行に保つ
     let out = mix(mo.grabF.w, mix(2.5, 5.5, seg(ph, 0.62, 0.81) - seg(ph, 0.80, 0.99)), w);
     g.leg.x = mo.grabF.w - out;
-    g.roll = mix(0.0, clamp((4.5 - out) / 36.0, -0.06, 0.06), w);
+    // 骨盤は、体重を受ける脚の上へ左右に移る。両脚を同じ向きへ傾けるので、足どうしの間隔は変わらない
+    g.roll = mix(0.0, clamp((4.5 - out) / 36.0, -0.06, 0.06) + 0.024 * cos(c1 - 0.30 * TAU), w);
     g.inv = g.roll + 3.5 * DEG * k * (seg(ph, 0.60, 0.74) - seg(ph, 0.98 - 0.16, 1.0));
     let on = seg(ph, 0.0, 0.16) - seg(ph, 0.44, 0.62); g.load = mix(1.0, 0.9 * on, ramp(0.0, 0.04, w));   // 小さな一歩でも、浮いている足には体重をかけない
     g.lift -= 0.22 * on * w;   // 体重で足底がわずかに沈み、床に落ち着く

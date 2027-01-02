@@ -1,7 +1,7 @@
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Vector3 } from 'three';
 import { Engine } from './gpu/engine.ts';
-import { DT } from './gpu/physics.ts';
+import { Scaler, stride } from './core/pace.ts';
 import { Store } from './core/store.ts';
 import { isSeat } from './core/sit.ts';
 import { HERO, pathAt, SELF_VIEW, viewFor, type View } from './core/presets.ts';
@@ -87,7 +87,7 @@ async function start() {
   const dprCap = Math.min(devicePixelRatio || 1, 2);
   const fixed = Number(q.get('scale')) || 0;
   // 小さな画面でも粗くならないよう、はじめの画素数をそろえる
-  let moveScale = fixed || Math.min(dprCap, Math.max(0.5, Math.sqrt(3.2e5 / (innerWidth * innerHeight)))), stillScale = 1, lowRes = false, frameMs = 16;
+  let moveScale = fixed || Math.min(dprCap, Math.max(0.5, Math.sqrt(3.2e5 / (innerWidth * innerHeight)))), stillScale = 1, lowRes = false, frameMs = 16; const scaler = new Scaler(moveScale);
   const layout = (still: boolean) => {
     const w = Math.max(2, Math.round(innerWidth * dprCap)), ht = Math.max(2, Math.round(innerHeight * dprCap));
     // 動いている間は表示1画素=CSS1画素を上限に、静止後は細部まで描く
@@ -199,7 +199,7 @@ async function start() {
   });
 
   // --- 毎フレーム ---
-  let last = performance.now(), acc = 0, stillT = 0, inflight = 0, fps = 0, fpsN = 0, fpsT = last, hudT = 0, slow = 0, fast = 0, first = true, prev = '';
+  let last = performance.now(), stillT = 0, inflight = 0, fps = 0, fpsN = 0, fpsT = last, hudT = 0, first = true, prev = '';
   addEventListener('resize', () => { reframe(0); layout(false); lowRes = true; stillT = 0; });
   reframe(0); putView(HERO);
   layout(false); lowRes = true;
@@ -215,8 +215,9 @@ async function start() {
     const dynamic = !s.motion.paused && (cyclic() || awake > 0 || donning());
     if (dynamic) awake -= dt;
     let steps = 0;
-    // 60Hz の画面では、時計のわずかな揺れで0歩と2歩が交互に出ないよう、1歩ちょうどに揃える
-    if (dynamic) { acc += Math.abs(dt - DT) < 0.003 ? DT : dt; steps = Math.min(3, Math.floor(acc / DT + 1e-6)); acc -= steps * DT; if (acc > 0.1) acc = 0; }
+    // 動きは、画面に出る間隔と同じだけ進める。1/60秒の整数歩で進めると、60fpsに届かない間は1歩と2歩が混ざり、ブレて見える。
+    // 60Hz の画面では、時計のわずかな揺れをならして1歩ちょうどに揃える
+    if (dynamic) { const p = stride(dt); steps = p.steps; engine.physics.pace = p.pace; }
     offset();
     const ck = [...curView(), mg.l, mg.r, mg.b].map((v) => v!.toFixed(3)).join();
     const moving = dynamic || !!fly || cine >= 0 || ck !== prev || engine.dressing; prev = ck;
@@ -242,9 +243,7 @@ async function start() {
   const adapt = (moving: boolean) => {
     const ms = engine.timer.total || frameMs; if (!moving || fixed || cine >= 0) return;
     // GPU 計測に含まれない画面合成などに約2ms かかるため、16.7ms より手前を目標にする
-    slow = ms > 14.6 ? slow + 1 : 0; fast = ms < 10.5 ? fast + 1 : 0;
-    const lv = [0.36, 0.38, 0.4, 0.45, 0.5, 0.6, 0.72, 0.86, 1, 1.25, 1.5, 2]; const i = lv.findIndex((x) => x >= moveScale - 1e-3);
-    if (slow > 1 && i > 0) { moveScale = lv[i - 1]!; slow = 0; layout(false); } else if (fast > 3 && i < lv.length - 1) { moveScale = lv[i + 1]!; fast = 0; layout(false); }
+    if (scaler.feed(ms, performance.now() / 1000)) { moveScale = scaler.value; layout(false); }
   };
   const hud = (dynamic: boolean, drew: boolean) => {
     const g = engine.timer.total, d = engine.physics.diag, s = store.state;

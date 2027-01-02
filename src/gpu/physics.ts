@@ -5,6 +5,7 @@ import type { GpuTimer } from './timer.ts';
 import { shoeMisfit } from '../core/fit.ts';
 import { bootTop, shoeGeometry } from '../core/look.ts';
 import { BARE, isSeat, seatPose, soleOf, type Sole, seatTime, type Seat } from '../core/sit.ts';
+import { DT } from '../core/pace.ts';
 import { MOTION, type State } from '../core/state.ts';
 
 export const MotionLayout = new StructLayout('Motion', {
@@ -13,7 +14,6 @@ export const MotionLayout = new StructLayout('Motion', {
   man: 'vec4f', man2: 'vec4f', grab: 'vec4f', grabF: 'vec4f', shoe: ['vec4f', 2], step: 'vec4f', seatA: ['vec4f', 2], seatB: ['vec4f', 2], seatC: 'vec4f', plant: 'vec4f',
 });
 const MAX_STEPS = 4;
-export const DT = 1 / 60;
 export const SOFT_NODES = 1284 * 2;
 const SOFT_ITER = 8;
 export const CLOTH_NODES = 78 * 40 * 2;
@@ -55,6 +55,8 @@ export class Physics {
   fitting = false;
   /** サイズ不適合で履けなかった靴 */
   misfit: [boolean, boolean] = [false, false];
+  /** 1歩の長さの倍率。実際の画面では、表示の間隔に合わせて変える */
+  pace = 1;
   donTarget: [number, number] = [1, 1];
   grab: { foot: number; p: [number, number, number]; f: [number, number, number] } | null = null;
   /** 直近に読み戻した診断値 */
@@ -163,7 +165,7 @@ export class Physics {
     // 前の靴の位置が、初期化直後の接地計算へ混ざらないようにする
     if (this.resetPending) this.device.queue.writeBuffer(this.buf.shoeP!, 0, Float32Array.from({ length: 80 }, (_, i) => (i % 40 === 3 ? 1 : 0)));
     for (let k = 0; k < Math.min(steps, MAX_STEPS); k++) {
-      const dt = DT * m.timeScale; if (!this.fitting) this.advance(s, dt);
+      const dt = DT * this.pace * m.timeScale; if (!this.fitting) this.advance(s, dt);
       // モデル立ちの足は前後にずれているので、着脱はそろえて立ってから始める
       const calm = !this.fitting && this.calm(s), apart = calm || this.step > 0;
       if (!this.fitting) this.pose = Math.min(1, Math.max(0, this.pose + (apart ? -dt / 0.7 : dt / 1.1)));
