@@ -92,15 +92,15 @@ No prepared animation is played back. Muscle and tendon forces pull the bones to
 
 | ![Sitting](docs/images/tech/seat-sit.jpg) | ![Kneeling](docs/images/tech/seat-seiza.jpg) | ![Hugging the knees](docs/images/tech/seat-hugKnees.jpg) |
 |:---:|:---:|:---:|
-| Sitting | Kneeling | Hugging the knees |
+| Sitting, with skirt | Kneeling | Hugging the knees |
 
 **Own view** (自分視点): the camera looks down at the feet from eye height. Switching to a sitting motion moves it to the eye position of that pose.
 
 | ![Own view, standing](docs/images/tech/own-stand.jpg) | ![Own view, sitting in over-the-knee boots and fishnets](docs/images/tech/own-sit.jpg) | ![Own view, hugging the knees](docs/images/tech/own-hugKnees.jpg) |
 |:---:|:---:|:---:|
-| Standing | Sitting, over-the-knee boots and fishnets | Hugging the knees |
+| Standing | Sitting, with skirt, over-the-knee boots and fishnets | Hugging the knees |
 
-The legs are modeled up to mid-thigh. A skirt covers the cut end only when that end is inside the picture. It does not appear in views close to the feet or knees.
+**Skirt** (スカート): turn it on or off with the button in the toolbar or in the Textile settings. It is off by default. On phones the button is in the menu at the top right. The legs are modeled up to mid-thigh, so without the skirt their top edge fades into the background.
 
 | ![Skeleton, standing](docs/images/tech/bones-stand.jpg) | ![Skeleton, on tiptoe](docs/images/tech/bones-tiptoe.jpg) |
 |:---:|:---:|
@@ -355,8 +355,8 @@ npm test
 npm run test:gpu
 ```
 
-- `npm test` (27 tests): saving and validating settings, undo, shape coefficients, presets, size checks and the sitting poses.
-- `npm run test:gpu` (146 tests): uses your installed Chrome to check joint error and NaN across all motions, knee angles and smoothness when standing and walking, fitting and removing all 19 shoe types, nails never poking through closed toes while walking, skin never showing through tall boot shafts (nine poses, body shapes and settings, front and back), standing, walking, shoes and tights at the thinnest and fullest body shapes, overlap between foot and shoe while they come on and off, never lifting both feet at once, slipping on the supporting foot or jerking the knee while changing shoes (also when reversed midway, for one foot only, or from a walk), chips in the rim of an empty shoe, still images staying identical when drawn in parts, slipping and lifting of tights, fabric covering the gaps between toes, toes sinking into the sole, chain stretch and penetration, poses not jumping when the motion changes, planted feet neither sliding nor bouncing while walking (bare, stilettos, sneakers), walking outlines staying close to a fully rendered frame, the standing pose settling without sway, the three sitting motions reaching their poses without jumps on the way down or up (bare, stilettos, knee-high boots), the skirt appearing only when the cut end of the legs is in the picture, reproducibility, and rendered output. It needs a GPU, so GitHub Actions does not run it.
+- `npm test` (28 tests): saving and validating settings, undo, shape coefficients, presets, size checks, the sitting poses and the skirt setting.
+- `npm run test:gpu` (147 tests): uses your installed Chrome to check joint error and NaN across all motions, knee angles and smoothness when standing and walking, fitting and removing all 19 shoe types, nails never poking through closed toes while walking, skin never showing through tall boot shafts (nine poses, body shapes and settings, front and back), standing, walking, shoes and tights at the thinnest and fullest body shapes, overlap between foot and shoe while they come on and off, never lifting both feet at once, slipping on the supporting foot or jerking the knee while changing shoes (also when reversed midway, for one foot only, or from a walk), chips in the rim of an empty shoe, still images staying identical when drawn in parts, slipping and lifting of tights, fabric covering the gaps between toes, toes sinking into the sole, chain stretch and penetration, poses not jumping when the motion changes, planted feet neither sliding nor bouncing while walking (bare, stilettos, sneakers), walking outlines staying close to a fully rendered frame, the standing pose settling without sway, the three sitting motions reaching their poses without jumps on the way down or up (bare, stilettos, knee-high boots), joints not staying displaced after several sitting motions in a row, the skirt appearing only when it is turned on, reproducibility, and rendered output. It needs a GPU, so GitHub Actions does not run it.
 
 The worst values seen in the GPU tests were a joint error of 3.1 mm in motion (6.2 mm with physics settings at their limits), 0.1% stretch in total chain length, and 0 mm penetration of the anklet's core into the skin. While a walking foot is on the ground, the vertical acceleration of the heel and the ball peaked at 716 cm/s² (about 2,260 cm/s² at the ball in the previous version).
 
@@ -365,7 +365,7 @@ The worst values seen in the GPU tests were a joint error of 3.1 mm in motion (6
 - **60 fps with a full 1080p internal resolution is not met on the M2 that was measured.** The 60 fps display rate is reached by lowering the internal resolution during motion.
 - In motion, outlines are rebuilt by accumulating low-resolution frames over time. Fast-moving parts and newly uncovered surfaces have too few frames to draw on, so fine detail is softer there until movement stops. Outlines are read along the direction of the edge in the current frame, so they rely less on past frames.
 - In motion, reflected jewelry is drawn as a thin tube without individual links or stones, and jewelry is left out of indirect light. Still images compute both in full detail.
-- The legs are modeled up to mid-thigh. When the top edge is in the picture, in wide or seated views, a skirt covers it. The skirt is a simplified computed shape and does not move with physics. Thighs bend with the knee angle but have no bone or muscle physics, and the movement of soft flesh there is not simulated.
+- The legs are modeled up to mid-thigh. When the top edge is in the picture, in wide or seated views, it fades into the background or is covered by the skirt. The skirt is a simplified computed shape and does not move with physics. Thighs bend with the knee angle but have no bone or muscle physics, and the movement of soft flesh there is not simulated.
 - While a shoe goes on or comes off, the foot and shoe shapes overlap by up to about 1.3 cm, or about 2.5 cm with tall boots. The skin is pressed to the inside of the leather when drawn, so it does not show outside. No hands are drawn, and undoing the laces or buckle is not shown.
 - Tall boots stay standing on the floor with the zipper open after they come off. An empty shaft folding or flopping over is not simulated. Anklets are removed while tall boots are worn.
 - In close-ups of an empty ankle boot from above, a few stray pixels can remain deep inside.

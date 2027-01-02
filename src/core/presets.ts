@@ -13,14 +13,26 @@ export const WALK_TALL: View = [-67, 25, 157, 0, 26, 10, 24.5, 0.6];
 export const MOTION_VIEW: Record<string, View> = {
   walk: [-134, 23, 110, 0, 26.3, 11, 25, 0.95], heelRaise: [-107.5, 21.4, 118.4, 1, 29.3, 9.4, 24.5, 0.56], tiptoe: [-107.5, 20, 118.4, 1, 29.6, 9.4, 24.5, 0.56], weightShift: [-50, 26, 160, 0.5, 29, 9, 24, 0.56],
   pointe: [-107.5, 24, 118.4, 2, 29, 11, 24.5, 0.66], ankleCircle: [-66, 17, 72, -1, 13, 11, 25, 0.8], toeCurl: [-22, 17, 52, -1, 3.2, 16, 22, 1.1], toeSpread: [-8, 24, 50, 0, 2.2, 16, 22, 1.1],
-  sit: [-88, 37, 131, 0, 25.5, 9, 24.5, 1.04], seiza: [-78, 30, 112, 0, 11.5, 2, 20, 1.42], hugKnees: [-76, 30, 130, 0, 19.5, 3, 22.5, 0.95],
+  sit: [-88, 37, 131, 0, 25.5, 9, 24.5, 1.04], seiza: [-78, 30, 112, 0, 11.5, 2, 20, 1.6], hugKnees: [-76, 30, 130, 0, 19.5, 3, 22.5, 0.95],
 };
 /** 自分視点。自分の目の高さから、ひざと足もとを見下ろす。動作を替えると、その姿勢の目の位置へ移る */
 export const SELF = '自分視点';
-const SELF_STAND: View = [0, 142, 24, 0, 2, 31, 28, 0.5];
-export const SELF_VIEW: Record<string, View> = { stand: SELF_STAND, sit: [0, 108, -5, 0, 30, 25, 41, 0.6], seiza: [0, 80, 1, 0, 4, 18, 41, 0.6], hugKnees: [0, 92, -6, 0, 12, 18, 36, 0.55] };
-/** 動作を選んだ時の構図。own = 自分視点のまま替えるか */
-export const viewFor = (mode: string, own: boolean, tall: boolean): View => (own ? SELF_VIEW[mode] ?? SELF_STAND : mode === 'walk' && tall ? WALK_TALL : MOTION_VIEW[mode] ?? HERO);
+const SELF_STAND: View = [0, 142, 35, 0, 2, 46, 27, 0.46];
+export const SELF_VIEW: Record<string, View> = { stand: SELF_STAND, sit: [0, 108, 5, 0, 30, 37, 38, 0.46], seiza: [0, 80, 26, 0, 4, 46, 40, 0.46], hugKnees: [0, 92, -6, 0, 12, 18, 36, 0.55] };
+/** 横長の画面の、立ち姿の自分視点。真下を向くと画面の上下が定まらないので、わずかに前を見る */
+const SELF_WIDE: View = [0, 142, 35, 0, 2, 40.6, 25, 0.46];
+/** スカートを着ている時の自分視点。裾まで入るように、少し後ろから見る */
+const SELF_DRESSED: Record<string, View> = { stand: [0, 142, 24, 0, 2, 31, 28, 0.5], sit: [0, 108, -5, 0, 30, 25, 41, 0.6], seiza: [0, 80, 1, 0, 4, 18, 41, 0.6], hugKnees: [0, 92, -6, 0, 12, 18, 36, 0.55] };
+/** 横長の画面では、画面の下端をそのままに、脚が大きく写るまで画角を狭める */
+function closer(v: View, k = 0.68): View {
+  const dy = v[4] - v[1], dz = v[5] - v[2], a = (v[6] * (1 - k) * Math.PI) / 360, c = Math.cos(a), s = Math.sin(a);
+  return [v[0], v[1], v[2], v[3], v[1] + dy * c - dz * s, v[2] + dz * c + dy * s, v[6] * k, v[7]];
+}
+/** 動作を選んだ時の構図。own = 自分視点のまま替えるか, tall = 縦長の画面か */
+export function viewFor(mode: string, own: boolean, tall: boolean, skirt = false): View {
+  if (!own) return mode === 'walk' && tall ? WALK_TALL : MOTION_VIEW[mode] ?? HERO;
+  const t = skirt ? SELF_DRESSED : SELF_VIEW, v = t[mode] ?? t.stand!; return tall || skirt || mode === 'hugKnees' ? v : v === SELF_STAND ? SELF_WIDE : closer(v);
+}
 export interface LookPreset { id: string; name: string; ja: string; view: View; patch: object }
 const both = <T>(x: T) => [x, structuredClone(x)];
 const nails = (x: object) => Array.from({ length: 10 }, () => ({ ...x }));
@@ -48,7 +60,7 @@ export function applyLook(s: State, id: string): State {
   const p = LOOKS.find((x) => x.id === id);
   if (!p) return s;
   const o = defaultState();
-  o.anatomy = structuredClone(s.anatomy); o.skin = structuredClone(s.skin); o.nailShape = structuredClone(s.nailShape); o.physics = structuredClone(s.physics);
+  o.anatomy = structuredClone(s.anatomy); o.skin = structuredClone(s.skin); o.nailShape = structuredClone(s.nailShape); o.physics = structuredClone(s.physics); o.wear = structuredClone(s.wear);
   return merge(o, structuredClone(p.patch));
 }
 

@@ -40,10 +40,23 @@ test('座ったまま別の座り方や歩きを選ぶと、いったん立っ�
   const r = await run([{ mode: 'sit', steps: 200 }, { mode: 'seiza', steps: 460 }, { mode: 'walk', steps: 330 }]);
   const m = jump(r.flat()); console.log(`  1歩に最大 ${m.toFixed(2)}cm`); assert.ok(m < 3.2); assert.ok(r[1]!.at(-1)!.bend[0]! > 2.6); assert.ok(r[2]!.at(-1)!.seat === 0);
 });
-test('スカートは、脚の切れ口が画面に入る時だけ現れる', async () => {
-  const at = (mode: string, view: readonly (number | undefined)[], sim = 7) => g.page.evaluate(async ({ mode, view, sim }) => { const F = (globalThis as any).__fa; await F.capture({ sim, frames: 3, view, params: { motion: { mode } } }); return F.engine.worn as number; }, { mode, view: view.slice(0, 7), sim });
+test('スカートは設定で選んだ時だけ現れ、構図や動作では変わらない', async () => {
+  const at = (mode: string, view: readonly (number | undefined)[], skirt: boolean, sim: number) => g.page.evaluate(async ({ mode, view, skirt, sim }) => { const F = (globalThis as any).__fa; await F.capture({ sim, frames: 2, view, params: { motion: { mode }, wear: { skirt } } }); return F.engine.worn as number; }, { mode, view: view.slice(0, 7), skirt, sim });
   const foot = CAMERAS.find((c) => c.name === '足もと')!.view;
-  for (const [mode, view, on] of [['stand', HERO, 0], ['stand', foot, 0], ['walk', viewFor('walk', false, false), 0], ['tiptoe', viewFor('tiptoe', false, false), 0], ['stand', viewFor('stand', true, false), 1], ['sit', viewFor('sit', false, false), 1], ['sit', foot, 0], ['seiza', viewFor('seiza', false, false), 1], ['hugKnees', viewFor('hugKnees', false, false), 1]] as const) {
-    const w = await at(mode, view, mode === 'seiza' || mode === 'sit' || mode === 'hugKnees' ? 7 : 1); console.log(`  ${mode} ${view === foot ? '足もと' : '既定'}: ${w}`); assert.equal(w, on, `${mode} ${view}`);
+  for (const skirt of [false, true]) for (const [mode, view] of [['stand', HERO], ['stand', viewFor('stand', true, false, skirt)], ['sit', viewFor('sit', false, false)], ['sit', foot], ['seiza', viewFor('seiza', false, false)]] as const) assert.equal(await at(mode, view, skirt, mode === 'stand' ? 1 : 6), skirt ? 1 : 0, `${mode} ${skirt}`);
+});
+test('座る動作を続けて選んでも、骨の関節がずれたまま残らない', async () => {
+  for (const [name, type] of [['素足', 'none'], ['ピンヒール', 'stiletto'], ['ロングブーツ', 'kneeBoot']] as const) {
+    const r = await g.page.evaluate(async (type) => {
+      const F = (globalThis as any).__fa, e = F.engine; await F.capture({ sim: 1, frames: 1, params: { motion: { mode: 'stand' }, shoe: [{ type }, { type }] } }); const st = (globalThis as any).__state; let peak = 0; const rest: number[] = [];
+      for (const mode of ['seiza', 'hugKnees', 'sit', 'stand']) {
+        st.motion.mode = mode; e.apply(st); let w = 0;
+        for (let i = 0; i < 600; i++) { e.physics.run(st, 1); if (i % 5 === 0) { const m = Math.max(...(await e.physics.diagnose()).map((x: any) => x.jointError * 10)); peak = Math.max(peak, m); if (i >= 540) w = Math.max(w, m); } }
+        rest.push(w);
+      }
+      return { peak, rest };
+    }, type);
+    console.log(`  ${name}: 途中の最大 ${r.peak.toFixed(1)}mm 落ち着いた後 ${r.rest.map((x) => x.toFixed(1)).join('/')}mm`);
+    assert.ok(r.peak < 7.5, `${name} 途中 ${r.peak}mm`); assert.ok(Math.max(...r.rest) < 5, `${name} 残り ${r.rest}mm`);
   }
 });

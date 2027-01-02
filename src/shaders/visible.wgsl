@@ -36,6 +36,8 @@ fn legCovered(f: u32, p: vec3f) -> bool {
   let v = textureSampleLevel(shoeT, lin, shoeUV(f, q), 0.0); return (v.y > 0.0 && v.y < 3.0 && max(v.z, volCut) < -0.1) || q.y < insoleY(q.z, look.shoeB[f].y, look.shoeB[f].z) - 0.03;
 }
 
+// h = 0..1 の乱数。上ほど薄くなるように、溶ける高さを滑らかに配る
+fn cutTop(f: u32, h: f32) -> f32 { let u = 0.5 - sin(asin(1.0 - 2.0 * h) / 3.0); return mix(frame.footS[f].y, LTOP, u); }
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) g: vec3u) {
   if (any(g.xy >= vec2u(frame.res.xy))) { return; }
@@ -46,9 +48,11 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
   for (var f = 0u; f < 2u; f++) {
     let s = frame.footS[f].x;
     let o = toFoot(f, ray.o); let d = dirToFoot(f, ray.d);
-    // 下腿の上端は画素ごとに高さを散らして切り、平均で霧のように溶かす
-    var top = LTOP - 2.0 * cutH; if (dressed) { top = LAPHEM + 5.0; }
+    // 太ももの上端は画素ごとに高さを散らして切り、平均で霧のように溶かす
+    var top = cutTop(f, cutH); if (dressed) { top = LAPHEM + 5.0; }
     var t = marchFoot(f, o, d, 0.0, best / s, 0u, 110, top);
+    // 切り口の平らな面に当たった光線は通す。面を描くと、輪切りの断面に見える
+    if (t > 0.0 && !dressed) { let l = legOf(f, o + d * t); if (l.y > LCUT && legD(f, l).x < -0.03 && legY > top - 0.2) { t = -1.0; } }
     if (HAS_BOOT && SHOE_OPEN && t > 0.0 && legCovered(f, o + d * t)) { t = -1.0; }
     if (t > 0.0 && t * s < best) { best = t * s; bf = f; id = 2u; }
     let n = marchNails(f, o, d, min(best / s, 400.0));
@@ -112,7 +116,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
   }
   // タイツの層
   if (HAS_TEX && !webbed && (id == 2u || id == 3u) && look.texC[bf].w > 0.5) {
-    var top = LTOP - 2.0 * cutH; if (dressed) { top = LAPHEM + 5.0; }
+    var top = cutTop(bf, cutH); if (dressed) { top = LAPHEM + 5.0; }
     tc = marchFoot(bf, toFoot(bf, ray.o), dirToFoot(bf, ray.d), 0.0, best / frame.footS[bf].x + select(0.02, 0.16, id == 3u), 1u, 110, top);
   }
   var part = select(select(select(0u, nh.toe, id == 3u), jpart, id == 5u), spart, id == 4u); if (id == 7u) { part = seatPart; }

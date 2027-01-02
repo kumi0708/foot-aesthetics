@@ -47,7 +47,7 @@ export class App {
   private hud = h('div', { className: 'hud' });
   private toastEl = h('div', { className: 'toast glass', role: 'status' });
   private menu = h('div', { className: 'menu glass', hidden: true });
-  private undoB: HTMLButtonElement; private redoB: HTMLButtonElement; private cmpB: HTMLButtonElement; private pauseB: HTMLButtonElement;
+  private undoB: HTMLButtonElement; private redoB: HTMLButtonElement; private cmpB: HTMLButtonElement; private pauseB: HTMLButtonElement; private skirtB: HTMLButtonElement;
   private navs: HTMLButtonElement[] = [];
   private cur: Studio = STUDIOS[0]!;
   private sides = [0, 1];
@@ -60,6 +60,7 @@ export class App {
     const st = host.store;
     this.undoB = b('元に戻す', () => st.undo(), '⌘Z / Ctrl+Z'); this.redoB = b('やり直す', () => st.redo(), '⇧⌘Z / Ctrl+Y');
     this.cmpB = b('前後を比較', () => void this.compare(), '今の画を残し、変更後と並べる'); this.pauseB = b('一時停止', () => st.set('motion.paused', !st.state.motion.paused), 'スペースキー');
+    this.skirtB = b('スカート', () => st.set('wear.skirt', !st.state.wear.skirt), 'スカートを着る / 脱ぐ');
     const nav = h('nav', { className: 'glass', role: 'tablist', 'aria-label': 'スタジオ' });
     for (const s of STUDIOS) {
       const n = h('button', { type: 'button', role: 'tab', onclick: () => { const open = this.root.classList.contains('sheet'); if (PHONE.matches && open && this.cur === s) this.sheet(false); else { this.open(s); this.sheet(true); } } }, h('span', {}, s.name), h('small', {}, s.ja));
@@ -67,7 +68,7 @@ export class App {
     }
     this.root.append(
       h('div', { className: 'brand' }, h('h1', {}, 'Foot Aesthetics'), this.hud), nav, this.panel, this.menu,
-      h('div', { className: 'bar glass', role: 'toolbar', 'aria-label': '操作' }, this.undoB, this.redoB, h('i'), this.pauseB, this.cmpB, b('プリセット', () => this.presets()), h('i'), b('保存', () => host.action('shot', []), '画面サイズの画像'), b('4K', () => host.action('shot4k', []), '3840×2160の画像'), b('画面のみ', () => this.hide(true), 'Hキーで切り替え'), b('全て初期化', () => { st.reset(); this.toast('初期設定に戻しました。元に戻すで取り消せます'); })),
+      h('div', { className: 'bar glass', role: 'toolbar', 'aria-label': '操作' }, this.undoB, this.redoB, h('i'), this.pauseB, this.skirtB, this.cmpB, b('プリセット', () => this.presets()), h('i'), b('保存', () => host.action('shot', []), '画面サイズの画像'), b('4K', () => host.action('shot4k', []), '3840×2160の画像'), b('画面のみ', () => this.hide(true), 'Hキーで切り替え'), b('全て初期化', () => { st.reset(); this.toast('初期設定に戻しました。元に戻すで取り消せます'); })),
       this.chips, this.quick(b), this.toastEl,
     );
     this.swipe();
@@ -153,7 +154,7 @@ export class App {
   private sync() {
     const st = this.host.store;
     this.undoB.disabled = !st.canUndo; this.redoB.disabled = !st.canRedo;
-    this.pauseB.setAttribute('aria-pressed', String(st.state.motion.paused)); this.playB.textContent = st.state.motion.paused ? '再生' : '停止';
+    this.skirtB.setAttribute('aria-pressed', String(st.state.wear.skirt)); this.pauseB.setAttribute('aria-pressed', String(st.state.motion.paused)); this.playB.textContent = st.state.motion.paused ? '再生' : '停止';
     for (const c of this.chips.children) c.setAttribute('aria-pressed', String((c as HTMLButtonElement).value === st.state.motion.mode));
     for (const f of this.syncs) f();
   }

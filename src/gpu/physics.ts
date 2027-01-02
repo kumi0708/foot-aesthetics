@@ -4,7 +4,7 @@ import type { Kernel } from './kernel.ts';
 import type { GpuTimer } from './timer.ts';
 import { shoeMisfit } from '../core/fit.ts';
 import { bootTop, shoeGeometry } from '../core/look.ts';
-import { BARE, cutRing, isSeat, seatPose, soleOf, type Sole, seatTime, type Seat } from '../core/sit.ts';
+import { BARE, isSeat, seatPose, soleOf, type Sole, seatTime, type Seat } from '../core/sit.ts';
 import { MOTION, type State } from '../core/state.ts';
 
 export const MotionLayout = new StructLayout('Motion', {
@@ -44,8 +44,6 @@ export class Physics {
   private step = 0;
   private split = false;
   private soles(s: State) { return s.shoe.map((x, f) => { if (x.type === 'none' || this.don[f as 0 | 1] < 1) return BARE; const g = shoeGeometry(x); return soleOf(g.heel, g.platform); }) as [Sole, Sole]; }
-  /** 両脚の太ももの切れ口。足の座標の [左右, 上, 前] */
-  cuts(s: State) { const S = this.seat; if (!S.kind) return [cutRing(null), cutRing(null)]; const P = seatPose(S.kind, S.t, this.time, s.motion.amount, this.soles(s)); return P.legs.map((l) => cutRing(l, P.shift)); }
   /** 座る動作。t = 座り始めてからの秒(立つ時は戻る), shift = 画面の中央へ寄せた距離 */
   seat: { kind: Seat | null; t: number; shift: number } = { kind: null, t: 0, shift: 0 };
   private plant = [0, 0]; private lifted = [0, 0]; private hop = [0, 0]; private rise = [0, 0]; private reach = 0; private halting = false;   // 床に着いた足のずれ, 床を離れた時のずれ, 踏み直す高さの最大, 今の高さ, 今の歩幅

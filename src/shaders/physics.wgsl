@@ -352,11 +352,11 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) k: u
   // 高いヒールで支えた足は土踏まずが伸びている。体重が抜けて靴から浮く瞬間に、ばねのように戻らないよう速さを抑える
   let recoil = select(0.0, mo.step.x * ramp(0.92, 0.98, sh.z) * ramp(0.4, 0.15, carryOf(f)), !fit && sh.w > 1.5);
   let damp = exp(-h * (mix(1.0, 16.0, mo.damping) + RECOIL * recoil));
-  var ten = vec3f(0.0); var angErr = 0.0; var maxPen = 0.0; var press = 0.0;
+  var jt = 0u; var ten = vec3f(0.0); var angErr = 0.0; var maxPen = 0.0; var press = 0.0;
   if (k < nj) {
     let j0 = skel[jo + k * 2u]; let j1 = skel[jo + k * 2u + 1u];
     let a = u32(j0.x); let b = u32(j0.y); let ty = u32(j0.z) / 8u; let toe = u32(j0.z) % 8u;
-    var qt = vec4f(0.0, 0.0, 0.0, 1.0); var al = j1.w; var stiffOff = 1.0;
+    jt = ty; var qt = vec4f(0.0, 0.0, 0.0, 1.0); var al = j1.w; var stiffOff = 1.0;
     if (ty == 1u) { qt = qaxis(vec3f(1.0, 0.0, 0.0), g.ankle); al *= soft; }
     else if (ty == 2u) { qt = qaxis(vec3f(0.0, 0.0, 1.0), -g.inv); al *= soft; }
     else if (ty == 3u) {
@@ -384,6 +384,16 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) k: u
   // 接触点
   let ck = min(k, nc - 1u); let k0 = skel[co + ck * 2u]; let k1 = skel[co + ck * 2u + 1u]; let cb = u32(k0.x); let cr = k1.xyz - skel[bo + cb].xyz;
 
+  // 座る動作では、床に立てた趾が押し返されて裏返ることがある。ばねでは戻れない角度(約100度)まで外れた趾は、付け根から順に正しい向きへ置き直す
+  if (mo.seatC.w > 0.0) {
+    for (var c = 3u; c < 6u; c++) {
+      if (k < nj && jt == c) {
+        let q = qmul(B[J.a].q, J.qt);
+        if (abs(dot(q, B[J.b].q)) < 0.64) { B[J.b].q = q; B[J.b].p = vec4f(B[J.a].p.xyz + qrot(B[J.a].q, J.ra) - qrot(q, J.rb), B[J.b].p.w); B[J.b].v = B[J.a].v; B[J.b].w = vec4f(0.0, 0.0, 0.0, B[J.b].w.w); }
+      }
+      workgroupBarrier();
+    }
+  }
   for (var s = 0u; s < ns; s++) {
     if (k < NB) {
       P0[k] = B[k].p.xyz; Q0[k] = B[k].q;

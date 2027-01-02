@@ -3,6 +3,7 @@ import { Vector3 } from 'three';
 import { Engine } from './gpu/engine.ts';
 import { DT } from './gpu/physics.ts';
 import { Store } from './core/store.ts';
+import { isSeat } from './core/sit.ts';
 import { HERO, pathAt, SELF_VIEW, viewFor, type View } from './core/presets.ts';
 import { warnings } from './core/fit.ts';
 import { App, download, h, uiInsets } from './ui/app.ts';
@@ -60,7 +61,9 @@ async function start() {
   const place = (v: View): View => {
     const k = fit(v[7]) * pull; const dx = v[0] - v[3], dy = v[1] - v[4], dz = v[2] - v[5];
     // 脚の構図で引いた分は床の側へ広げ、脚の上端が画面の中へ入ってこないようにする
-    const tall = v[7] !== undefined && v[4] > 10 ? Math.hypot(dx, dy, dz) * Math.tan((v[6] * Math.PI) / 360) * (k * (1 - mg.b / (out?.[1] ?? innerHeight)) - 1) : 0;
+    let tall = v[7] !== undefined && v[4] > 10 ? Math.hypot(dx, dy, dz) * Math.tan((v[6] * Math.PI) / 360) * (k * (1 - mg.b / (out?.[1] ?? innerHeight)) - 1) : 0;
+    // 座る姿は脚の全体が低い所に収まるので、少しだけ寄せる
+    if (isSeat(store.state.motion.mode)) tall *= 0.3;
     return [v[3] + dx * k, v[4] + dy * k + tall * 0.7 + follow[0], v[5] + dz * k + follow[1], v[3], v[4] - tall * 0.8 + follow[0], v[5] + follow[1], v[6]];
   };
   const putRaw = (v: View) => { cam.position.set(v[0], v[1], v[2]); engine.target.set(v[3], v[4], v[5]); cam.fov = v[6]; };
@@ -75,6 +78,7 @@ async function start() {
   };
   controls.addEventListener('start', () => { scene = null; });
   let own = false;   // 自分視点を選んでいる間は、動作を替えてもその姿勢の目の位置から見る
+  const ownView = () => viewFor(store.state.motion.mode, true, innerWidth < innerHeight * 0.8, store.state.wear.skirt);
 
   // --- 内部解像度 ---
   const dprCap = Math.min(devicePixelRatio || 1, 2);
@@ -125,7 +129,7 @@ async function start() {
   const donning = () => engine.physics.busy(store.state);
 
   const app = new App({
-    store, camera: (v) => { stopCine(); own = v === SELF_VIEW.stand; camera(own ? viewFor(store.state.motion.mode, true, false) : v); },
+    store, camera: (v) => { stopCine(); own = v === SELF_VIEW.stand; camera(own ? ownView() : v); },
     snapshot: async () => { const s = store.state; engine.frame(s, { maxAccum: 1e9 }); return canvas.toDataURL('image/jpeg', 0.95); },
     action: (id, sides) => {
       if (id === 'don' || id === 'doff') {
@@ -179,12 +183,14 @@ async function start() {
   addEventListener('pointerup', endGrab); addEventListener('pointercancel', endGrab);
 
   // --- 設定変更の反映 ---
-  let physKey = '', modeKey = 'stand', shoeKey = '';
+  let physKey = '', modeKey = 'stand', shoeKey = '', skirtKey = false;
   store.subscribe((s) => {
     engine.cancel();   // 描きかけの静止画は古い設定のものなので捨てる
     const k = JSON.stringify([s.anatomy, s.shoe, s.textile, s.anklet, s.toeRing, s.physics, s.motion, s.stance]);
     if (k !== physKey) { physKey = k; wake(3); }
-    if (s.motion.mode !== modeKey) { modeKey = s.motion.mode; wake(4); if (cine < 0) camera(viewFor(modeKey, own, innerWidth < innerHeight * 0.8)); }
+    if (s.motion.mode !== modeKey) { modeKey = s.motion.mode; wake(4); if (cine < 0) camera(viewFor(modeKey, own, innerWidth < innerHeight * 0.8, s.wear.skirt)); }
+    else if (s.wear.skirt !== skirtKey && own && cine < 0) camera(ownView());
+    skirtKey = s.wear.skirt;
     const sk = s.shoe.map((x) => x.type).join();
     if (sk !== shoeKey) { shoeKey = sk; engine.physics.donTarget = [1, 1]; if (!donning()) engine.physics.don = [1, 1]; }
   });

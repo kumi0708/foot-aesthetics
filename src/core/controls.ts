@@ -43,6 +43,7 @@ export const STUDIOS: Studio[] = [
     r('nails.#.opacity', '不透明度', 0, 1, 0.01), r('nails.#.film', '塗膜の厚み', 0.2, 2, 0.01), r('nails.#.rough', '表面の粗さ', 0.02, 0.6, 0.01),
     head('爪の形（全指共通）'), r('nailShape.length', '長さ', 0, 0.5, 0.01, 'cm'), r('nailShape.round', '先端の丸み', 0, 1, 0.01), r('nailShape.thickness', '厚み', 0.5, 2, 0.01, '×'), r('nailShape.cuticle', '甘皮', 0, 1, 0.01) ] },
   { id: 'textile', name: 'Textile', ja: 'タイツ', side: true, ctls: [
+    tog('wear.skirt', 'スカート'),
     sel('textile.$.type', '種類', [['none', '素足'], ['stocking', 'ストッキング'], ['tights', 'タイツ']]),
     sel('textile.$.pattern', '編み柄', [['plain', '無地'], ['fishnet', '網目'], ['dots', 'ドット'], ['lace', 'レース']]), sel('textile.$.back', '後ろ', [['none', 'なし'], ['seam', '縫い目'], ['cuban', '縫い目とかかと']]), sel('textile.$.toe', 'つま先', [['sheer', '透ける'], ['reinforced', '補強つき']]),
     col('textile.$.color', '色'), r('textile.$.denier', 'デニール', 5, 150, 1, 'D'),

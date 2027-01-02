@@ -57,6 +57,8 @@ export interface State {
     exposure: number; kelvin: number; fstop: number; focus: number; bloom: number; contrast: number; saturation: number; vignette: number; grain: number;
   };
   stance: { gap: number; yaw: number; stagger: number };
+  /** 太ももの上を覆う服 */
+  wear: { skirt: boolean };
 }
 
 const nail = (): Nail => ({ finish: 'gel', color: '#b3202e', color2: '#f3d9c8', art: 'none', opacity: 0.95, film: 1, rough: 0.1 });
@@ -86,5 +88,6 @@ export function defaultState(): State {
       exposure: 1.95, kelvin: 6500, fstop: 11, focus: 0, bloom: 0.05, contrast: 1.95, saturation: 1.15, vignette: 0.25, grain: 0.008,
     },
     stance: { gap: 9.4, yaw: 8, stagger: 0 },
+    wear: { skirt: false },
   };
 }

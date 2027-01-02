@@ -154,9 +154,9 @@ if (mode === 'looks') {
     doff: async () => { for (const [i, t] of [0, 1.5, 2.4, 3.2, 4.8, 7].entries()) await shot(`doff-${i}`, [-104, 25, 74, 2, 21, -10, 25], { motion: { mode: 'neutral' }, shoe: both({ type: 'pumps' }) }, t ? { don: 0, donTime: t, frames: 64 } : { frames: 64 }); },
     tall: async () => { for (const [i, t] of [0, 1.3, 2.8, 3.5].entries()) await shot(`tall-${i}`, [-112, 34, -112, 0, 25, -8, 25], { motion: { mode: 'neutral' }, shoe: both({ type: 'kneeBoot', material: 'leather', color: '#14100f', heel: 8 }) }, t ? { don: 0, donTime: t, frames: 64 } : { frames: 64 }); },
     // 腰かけの残像が次の画に残らないよう、座る姿は最後に撮る
-    seat: async () => { for (const m of ['seiza', 'hugKnees', 'sit']) await shot(`seat-${m}`, [...viewFor(m, false, false)].slice(0, 7) as number[], { motion: { mode: m }, ...(m === 'sit' ? { shoe: both({ type: 'stiletto', color: '#9d0b18' }), textile: both({ type: 'stocking' }) } : {}) }, { sim: 7 }); },
-    own: async () => { const boots = { shoe: both({ type: 'overKnee' }), textile: both({ type: 'tights', pattern: 'fishnet', color: '#0c0b0d' }) };
-      for (const m of ['stand', 'hugKnees', 'sit']) await shot(`own-${m}`, [...viewFor(m, true, false)].slice(0, 7) as number[], { motion: { mode: m === 'stand' ? 'neutral' : m }, ...(m === 'sit' ? boots : {}) }, { sim: 7 }); },
+    seat: async () => { for (const m of ['seiza', 'hugKnees', 'sit']) await shot(`seat-${m}`, [...viewFor(m, false, false)].slice(0, 7) as number[], { motion: { mode: m }, ...(m === 'sit' ? { wear: { skirt: true }, shoe: both({ type: 'stiletto', color: '#9d0b18' }), textile: both({ type: 'stocking' }) } : {}) }, { sim: 7 }); },
+    own: async () => { const boots = { wear: { skirt: true }, shoe: both({ type: 'overKnee' }), textile: both({ type: 'tights', pattern: 'fishnet', color: '#0c0b0d' }) };
+      for (const m of ['stand', 'hugKnees', 'sit']) await shot(`own-${m}`, [...viewFor(m, true, false, m === 'sit')].slice(0, 7) as number[], { motion: { mode: m === 'stand' ? 'neutral' : m }, ...(m === 'sit' ? boots : {}) }, { sim: 7 }); },
     light: async () => {
       const P = [19, 3.2, 17, 8.5]; for (let k = 0; k < 4; k++) await shot(`light-${k}`, V.pair, { shoe: both({ type: 'pumps' }), photo: { envPower: 0.01, lights: P.map((p, i) => ({ power: i === k ? p * [1.2, 6, 3, 2.5][k]! : 0 })) } });
       await shot('light-all', V.pair, { shoe: both({ type: 'pumps' }) });

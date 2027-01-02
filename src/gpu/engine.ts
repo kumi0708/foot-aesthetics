@@ -95,6 +95,8 @@ const TEX: Record<string, GPUTextureFormat> = {
   dof: 'rgba16float', cur: 'rgba16float', mv: 'rgba16float', acc0: 'rgba32float', acc1: 'rgba32float',
 };
 
+/** 脚が背景へ溶け始める高さ(下腿の座標, cm)。上端は 71.5 */
+const FADE = 61;
 /** 機能ごとに専用の版を作る、重いシェーダー */
 type Heavy = 'visible' | 'gbuffer' | 'direct' | 'indirect';
 
@@ -154,16 +156,9 @@ export class Engine {
   }
   /** この設定の着脱に使うシェーダーを用意して待つ(撮影・検証用) */
   async warm(s: State) { if (this.plain) return; const b = this.feature(s); for (const n of ['visible', 'gbuffer', 'direct', 'indirect'] as const) for (const o of b & 1 ? [0, 8] : [0]) for (const l of n.endsWith('direct') ? [b & 51, (b & 51) | 4] : [b & 55]) void this.variant(n, l | o); await this.idle(); }
-  /** スカートの現れる度合い(0..1)。脚の切れ口が画面に入る間だけ着せる */
+  /** スカートの現れる度合い(0..1)。-1 = まだ描いていない */
   private worn = -1; private want = false;
   get dressing() { return this.worn >= 0 && this.worn !== (this.want ? 1 : 0); }
-  /** 切れ口の輪のどこかが画面の枠に入るか。境目で点滅しないよう、消す時は枠を少し広く取る */
-  private cutSeen(s: State, m: number[]) {
-    const e = this.want ? 1.02 : 0.99;
-    return this.physics.cuts(s).some((ring, f) => { const [x0, z0, yaw, flip, k] = this.footFrame[f]! as number[], c = Math.cos(yaw!), n = Math.sin(yaw!);
-      return ring.some(([a, y, b]) => { const u = a * flip! * k!, v = b * k!, X = x0! + u * c + v * n, Y = y * k!, Z = z0! - u * n + v * c, w = m[3]! * X + m[7]! * Y + m[11]! * Z + m[15]!;
-        return w > 0.1 && Math.abs(m[0]! * X + m[4]! * Y + m[8]! * Z + m[12]!) < w * e && Math.abs(m[1]! * X + m[5]! * Y + m[9]! * Z + m[13]!) < w * e; }); });
-  }
   private dress() { const x = Math.max(0, this.worn); return x * x * (3 - 2 * x); }
   private feature(s: State) {
     const open = s.shoe.some((x, i) => x.type !== 'none' && this.physics.don[i as 0 | 1] < 1);
@@ -444,8 +439,8 @@ export class Engine {
     const ck = vp.elements.map((v) => v.toFixed(6)).join();
     const camMoved = ck !== this.camKey;
     // 動いている間はなめらかに着せ替え、静止画では着せ終えた姿にそろえる
-    const placed = this.footFrame.length > 0; this.want = placed && this.cutSeen(s, vp.elements); const goal = this.want ? 1 : 0, was = this.worn;
-    this.worn = !placed ? -1 : was < 0 || !(opt.moving || opt.steps) ? goal : was + Math.max(-1 / 16, Math.min(1 / 16, goal - was));
+    this.want = s.wear.skirt; const goal = this.want ? 1 : 0, was = this.worn;
+    this.worn = was < 0 || !(opt.moving || opt.steps) ? goal : was + Math.max(-1 / 16, Math.min(1 / 16, goal - was));
     if (camMoved || this.worn !== was || opt.moving || opt.steps || this.dirty) { this.stillFrames = 0; this.camKey = ck; }
     const converge = this.stillFrames > 28;
     if (!converge) this.accum = 0;
@@ -476,8 +471,9 @@ export class Engine {
 
     f.set('foot', [-st.gap / 2, st.stagger, -yaw, 1], 0); f.set('foot', [st.gap / 2, -st.stagger, yaw, -1], 1);
     this.footFrame = [[-st.gap / 2, st.stagger, -yaw, 1, sc], [st.gap / 2, -st.stagger, yaw, -1, sc * (1 + s.anatomy.asymmetry * 0.02)]];
-    f.set('footS', [sc, 0, 0, 0], 0);
-    const P = this.physics.stool(), stool = P.z * sc; f.set('strip', [0, stool, P.on ? 1 : 0, this.dress()]); f.set('footS', [sc * (1 + s.anatomy.asymmetry * 0.02), 0, 0, stool - this.stoolZ], 1); this.stoolZ = stool;
+    // y = スカートを着ない時に、脚が背景へ溶け始める高さ。ブーツの筒より上から溶かす
+    const fade = s.shoe.map((x) => Math.max(FADE, bootTop(x) + 1.5)) as [number, number]; f.set('footS', [sc, fade[0], 0, 0], 0);
+    const P = this.physics.stool(), stool = P.z * sc; f.set('strip', [0, stool, P.on ? 1 : 0, this.dress()]); f.set('footS', [sc * (1 + s.anatomy.asymmetry * 0.02), fade[1], 0, stool - this.stoolZ], 1); this.stoolZ = stool;
     d.queue.writeBuffer(this.buf.frame!, 0, f.data);
 
     let enc = d.createCommandEncoder();
