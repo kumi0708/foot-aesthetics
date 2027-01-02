@@ -82,7 +82,7 @@ fn boxed(q: vec3f, lo: vec3f, hi: vec3f) -> vec4f { let c = clamp(q, lo, hi); re
 fn bodyNear(f: u32, w: vec3f) -> f32 {
   let p = toFoot(f, w); let lo = pose[f].vol.xyz; let b = boxed(p, lo + 0.3, lo + VEXT - 0.3); let l = legOf(f, p); let e = seamTilt(f); let c0 = legOf(f, b.xyz); var d = 1e3;
   // 足の距離場は継ぎ目より下だけが正しい。上は脚の距離場で測る
-  if (max(l.y - e * (9.0 - l.z), c0.y - e * (9.0 - c0.z)) < LCUT) { d = max(footD(f, b.xyz).x, 0.0) + b.w; }
+  if (max(l.y - seamY(e, l), c0.y - seamY(e, c0)) < 0.0) { d = max(footD(f, b.xyz).x, 0.0) + b.w; }
   if (pose[f].knee.w > 0.0 && l.y > LCUT - 1.0) { d = min(d, legRaw(f, l, false)); }
   let S = shoeP[f]; if (HAS_SHOE && S.a.y > 0.5) { let c = boxed(shoeLocal(S, p), SHOE0 + 0.2, SHOE0 + SEXT - 0.2); d = min(d, max(shoeFar(f, c.xyz), 0.0) + c.w); }
   return d * frame.footS[f].x;

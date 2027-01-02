@@ -5,11 +5,7 @@
 @bind var<storage, read> disp: array<vec4f>;
 @bind var legOut: texture_storage_3d<VOLFMT, write>;
 
-fn bump(p: vec3f, c: vec3f, r: vec3f) -> f32 { let q = (p - c) / r; return exp(-dot(q, q)); }
-
 // 皮膚の下の骨と筋の起伏。正で盛り上がる(cm)。th は脚の軸まわりの角度で、0 = 内側, 90度 = 前, -90度 = 後ろ
-fn arc(th: f32, c: f32, w: f32) -> f32 { let d = (th - c * PI / 180.0 + 3.0 * PI) % TAU - PI; return exp(-sq(d / (w * PI / 180.0))); }
-fn band(y: f32, a: f32, b: f32, e: f32) -> f32 { return ramp(a - e, a + e, y) * ramp(b + e, b - e, y); }
 fn muscle(l: vec3f) -> f32 {
   let y = l.y; var h = 0.0;
   let shin = atan2(l.z - 4.5, l.x - 0.1);
@@ -19,11 +15,9 @@ fn muscle(l: vec3f) -> f32 {
   h += band(y, 23.0, 39.0, 4.0) * (0.13 * arc(shin, crest + 36.0, 18.0) - 0.07 * arc(shin, crest + 66.0, 11.0));
   // ふくらはぎ: 内外二つの頭とその間の溝。下の縁は内側が低い
   let back = band(y, 26.0, 38.0, 4.0);
-  h += back * (0.10 * arc(shin, -58.0, 24.0) + 0.08 * arc(shin, -122.0, 22.0) - 0.15 * arc(shin, -92.0, 13.0));
+  h += back * (0.16 * arc(shin, -58.0, 24.0) + 0.12 * arc(shin, -122.0, 22.0) - 0.20 * arc(shin, -92.0, 13.0));
   let edge = 22.5 + 1.8 * ramp(0.6, -0.6, sin(shin + PI * 0.5));
-  h -= 0.13 * exp(-sq((y - edge) / 1.7)) * arc(shin, -90.0, 48.0);
-  // アキレス腱の両わきのくぼみ
-  h -= 0.13 * band(y, 13.5, 19.5, 2.0) * (arc(shin, -52.0, 17.0) + arc(shin, -128.0, 17.0));
+  h -= 0.19 * exp(-sq((y - edge) / 1.9)) * arc(shin, -90.0, 48.0);
   // ひざ裏の左右の腱
   let axis = vec2f(-0.05 - 0.065 * max(y - 50.0, 0.0), 5.0); let thigh = atan2(l.z - axis.y, l.x - axis.x);
   h += band(y, 43.0, 54.0, 3.0) * (0.17 * arc(thigh, -48.0, 12.0) + 0.17 * arc(thigh, -132.0, 12.0) - 0.13 * arc(thigh, -90.0, 24.0));
@@ -43,14 +37,15 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     let u = smin(t, ellipsoid(l - vec3f(0.0, 46.5, 6.75 + shape.tendon.w), vec3f(2.6, 8.0, 1.8)), 2.6); s = mix(s, u, ramp(35.0, 41.0, l.y));
     // ひざ: 膝蓋骨と、その下の腱、左右のくぼみ、裏側のくぼみ、内側の筋のふくらみ
     let m = shape.tendon.z; let q = l - vec3f(0.0, 0.0, shape.tendon.w);
-    t = smin(t, ellipsoid(q - vec3f(-0.05, 48.2, 7.80 + 0.42 * m), vec3f(1.9, 2.15, 1.25)), 0.95);
+    t = smin(t, ellipsoid(q - vec3f(-0.05, 48.2, 7.80 + 0.42 * m), vec3f(1.95, 2.2, 1.30)), 0.85);
     t = smin(t, ellipsoid(q - vec3f(0.05, 42.9, 7.52 + 0.28 * m), vec3f(0.95, 2.0, 1.15)), 1.2);
-    t += 0.33 * m * (bump(q, vec3f(3.0, 47.2, 8.0), vec3f(1.1, 2.4, 1.8)) + bump(q, vec3f(-3.0, 47.2, 8.0), vec3f(1.1, 2.4, 1.8)));
-    t += 0.20 * m * bump(q, vec3f(0.0, 51.6, 9.5), vec3f(1.8, 1.1, 1.5));
+    t += 0.50 * m * (bump(q, vec3f(2.75, 47.4, 8.2), vec3f(1.0, 2.3, 1.8)) + bump(q, vec3f(-2.75, 47.4, 8.2), vec3f(1.0, 2.3, 1.8)));
+    t += 0.28 * m * (bump(q, vec3f(1.9, 44.6, 8.6), vec3f(0.9, 1.3, 1.6)) + bump(q, vec3f(-1.9, 44.6, 8.6), vec3f(0.9, 1.3, 1.6)));
+    t += 0.22 * m * bump(q, vec3f(0.0, 51.5, 9.5), vec3f(1.8, 1.1, 1.5));
     t += 0.20 * bump(l, vec3f(0.1, 46.3, 0.8), vec3f(1.9, 3.4, 1.6));
-    t -= 0.12 * m * bump(q, vec3f(2.9, 52.6, 7.8), vec3f(1.7, 2.9, 1.9));
+    t -= 0.20 * m * bump(q, vec3f(2.9, 52.6, 7.8), vec3f(1.7, 2.9, 1.9));
     d = mix(d, t, ramp(35.0, 41.0, l.y));
   }
-  d -= muscle(l) * shape.leg.x;
+  d -= muscle(l) * shape.leg.x + ankleForm(l);
   textureStore(legOut, g, vec4f(d, smin(s, d, 0.25), 0.0, 0.0));
 }

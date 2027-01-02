@@ -68,3 +68,11 @@ test('歩く足は床の近くを運び、着地の直前に宙を漂わない',
   const r = (await gaps('walk', 380, 2)).slice(-38), top = [0, 4].map((f) => Math.max(...r.map((x) => x.mm[f]!))), both = Math.max(...r.map((x) => Math.min(x.mm[0]!, x.mm[4]!))); console.log(`  歩く: 最も高い時 ${top.map((x) => x.toFixed(0)).join(' / ')}mm 両足のうち低い方 ${both.toFixed(1)}mm`);
   for (const x of top) assert.ok(x > 12 && x < 46, `${x}mm`); assert.ok(both < 1.5, '必ずどちらかの足が床に着いている');
 });
+test('足首を深く曲げて趾を反らしても、趾先が切り落とされず、断面の赤い色が出ない', async () => {
+  // 右の趾先は下腿の座標で高さ 16cm に達し、足と下腿の継ぎ目(13.5cm)を越える。切れると、肌の中の透過光が赤黒く見える
+  // 趾先の影の赤みは緑の 2 倍ほど、断面の赤は 3 倍ほどになる
+  for (const sim of [1.9, 2.2, 2.6]) {
+    const p = await g.pixels({ view: [...viewFor('seiza', false, false)].slice(0, 7), sim, frames: 24, params: { motion: { mode: 'seiza' }, nails: Array(10).fill({ finish: 'none' }) } });
+    const n = p.filter(([r, h]) => r! > 50 && r! > h! * 2.5).length; console.log(`  正座 ${sim}秒: 赤い画素 ${n}`); assert.ok(n <= 2, `${sim}秒 ${n}画素`);
+  }
+});

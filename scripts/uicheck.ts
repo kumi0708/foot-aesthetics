@@ -61,7 +61,7 @@ if (mob) {
   await page.getByRole('button', { name: /比較/ }).first().click();
   // つまむ
   const before = await A(() => 0); void before;
-  const box = { x: 560, y: 560 }; await page.keyboard.down('Shift'); await page.mouse.move(box.x, box.y); await page.mouse.down(); await page.waitForFunction(() => document.querySelector('#view')!.classList.contains('pinch'), undefined, { timeout: 5000 }).catch(() => {});
+  const box = { x: 532, y: 560 }; await page.keyboard.down('Shift'); await page.mouse.move(box.x, box.y); await page.mouse.down(); await page.waitForFunction(() => document.querySelector('#view')!.classList.contains('pinch'), undefined, { timeout: 5000 }).catch(() => {});
   const g0 = await page.evaluate(() => document.querySelector('#view')!.classList.contains('pinch')); await page.mouse.move(box.x + 60, box.y - 160, { steps: 8 }); await page.waitForTimeout(900);
   const force = await page.evaluate(() => JSON.stringify((globalThis as any).__app.engine.physics.grab)); await page.screenshot({ path: 'shots/uc_grab.jpg', type: 'jpeg', quality: 88 });
   await page.mouse.up(); await page.keyboard.up('Shift'); await page.waitForTimeout(200);

@@ -64,7 +64,7 @@ fn legRaw(f: u32, l: vec3f, fold: bool) -> f32 {
 // p は足ローカル。x = 皮膚, y = 布の外包
 // 継ぎ目より上の点が、下腿の側に属するか。傾いた継ぎ目の間では、外にある方の面を採る
 fn onLeg(f: u32, p: vec3f, l: vec3f) -> bool {
-  if (l.y <= LCUT) { return false; } let e = seamTilt(f); if (e <= 0.0 || l.y > seamY(e, l)) { return true; }
+  if (l.y <= LCUT) { return false; } let e = seamTilt(f); if (e == 0.0 || l.y > seamY(e, l)) { return true; }
   return legD(f, l).x < footD(f, p).x;
 }
 fn volD(f: u32, p: vec3f) -> vec2f {
@@ -127,7 +127,7 @@ fn legGradS(sl: vec3f, ch: u32) -> vec4f {
 }
 // 足の距離場を読むのは、下腿の継ぎ目より下の区間だけ。[t0, t1] をその範囲へ縮める
 fn belowCut(f: u32, lo: vec3f, ld: vec3f, r: vec2f) -> vec2f {
-  let e = seamTilt(f); let h = LCUT + 0.02; let y = lo.y - e * (9.0 - lo.z); let v = ld.y + e * ld.z; if (abs(v) < 1e-5) { return select(vec2f(1.0, 0.0), r, y < h); }
+  let e = seamTilt(f); let h = LCUT + 0.02; let y = lo.y - e * (seamPivot(e) - lo.z); let v = ld.y + e * ld.z; if (abs(v) < 1e-5) { return select(vec2f(1.0, 0.0), r, y < h); }
   let x = (h - y) / v; return select(vec2f(max(r.x, x), r.y), vec2f(r.x, min(r.y, x)), v > 0.0);
 }
 // 脚との交差。曲がったひざの上と下を別々の箱で囲み、両方を覆う区間を進む

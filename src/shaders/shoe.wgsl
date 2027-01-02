@@ -49,6 +49,7 @@ fn shoeSDF(f: u32, P: FootPose, p0: vec3f) -> ShoeD {
   let tilt = 1.0 / length(vec2f(1.0, (insoleY(p.z + 0.2, H, plat) - insoleY(p.z - 0.2, H, plat)) / 0.4));
   let sandal = kind == 3u || kind == 9u || kind == 10u;
   if (!sandal) { span = 1.7; }   // 木型は趾の谷を写さない
+  lastForm = true;
   var hull = footSDF(f, p).hull;
   // 張った革は腱や趾の谷へ落ち込まない。左右の点がともに内側なら、その間も内側とみなす
   // 範囲の端で急に切り替えると、そこで革に段が付く

@@ -44,7 +44,7 @@ fn torque(s: f32) -> f32 {
 
 @compute @workgroup_size(1)
 fn main() {
-  for (var f = 0u; f < 2u; f++) { pose[f].touch = vec4f(0.0); relate(f); }
+  for (var f = 0u; f < 2u; f++) { pose[f].touch = vec4f(0.0, 0.0, 0.0, pose[f].touch.w); relate(f); }
   let t0 = torque(0.0); var s = 0.0;
   if (t0 > 0.0) { var lo = 0.0; var hi = min(t0 / HOLD, OPEN); for (var i = 0; i < 9; i++) { s = 0.5 * (lo + hi); if (torque(s) > HOLD * s) { lo = s; } else { hi = s; } } }
   pose[0].touch.x = s; pose[1].touch.x = s;

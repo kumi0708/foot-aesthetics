@@ -20,7 +20,7 @@ struct FootPose {
   nailC: array<vec4f, 5>,  // 爪の包含球(足ローカル)
   rivQ: vec4f,   // この脚の座標を、もう片方の脚の座標へ移す回転(左右を裏返してから回す)
   rivT: vec4f,   // 同じく移動。w = 尺度の比
-  touch: vec4f,  // 脚の触れ合い: x = 太ももが外へ開く傾き, y = 触れているか, z = 重なりの最大(cm)
+  touch: vec4f,  // 脚の触れ合い: x = 太ももが外へ開く傾き, y = 触れているか, z = 重なりの最大(cm)。w = 足と下腿の継ぎ目の傾き
   press: array<vec4f, 3>,   // 触れて押される深さ(片脚ぶん, cm)。高さ 16cm から 5cm おき
   knee: vec4f,   // x = ひざの曲がり (rad), y = 座る時の太ももの後ろへの傾き, z = その度合い, w = 座る動作の最中か
   lap: array<vec4f, 2>,   // 服が包む太ももの軸(世界の座標): 裾, 股関節。w = 半径
@@ -259,12 +259,40 @@ fn webbing(i: u32, a: vec3f, b: vec3f) -> f32 {
   let off = 0.5 * ramp(0.30, 0.0, min(s0, 1.0 - s0)) + 0.5 * ramp(1.8, 0.6, q.y);
   return (length(vec2f(q.x - T.x, max(q.y - T.z + 0.10 * dip, 0.0) * T.y / T.w)) - T.y * (0.97 - 0.10 * dip)) * 0.9 + off;
 }
-// 足と下腿の距離場の継ぎ目。足首を強く伸ばすと踵が継ぎ目より上へ来るので、その分だけ後ろ上がりに傾ける(ふだんは 0)
-fn seamTilt(f: u32) -> f32 {
+fn arc(th: f32, c: f32, w: f32) -> f32 { let d = (th - c * PI / 180.0 + 3.0 * PI) % TAU - PI; return exp(-sq(d / (w * PI / 180.0))); }
+fn band(y: f32, a: f32, b: f32, e: f32) -> f32 { return ramp(a - e, a + e, y) * ramp(b + e, b - e, y); }
+fn bump(p: vec3f, c: vec3f, r: vec3f) -> f32 { let q = (p - c) / r; return exp(-dot(q, q)); }
+// 足首の起伏(下腿の座標)。正で盛り上がる(cm)。継ぎ目の上下で同じ式を使い、段差を作らない
+// 後ろはアキレス腱が一本の稜線になり、両わきがくるぶしとの間で深くくぼむ。前は内寄りを前脛骨筋の腱が通る
+fn ankleForm(l: vec3f) -> f32 {
+  if (l.y < 3.0 || l.y > 22.0 || l.z > 12.0) { return 0.0; }
+  let th = atan2(l.z - 5.0, l.x); var h = 0.0;
+  h -= 0.30 * band(l.y, 7.2, 16.0, 3.0) * (arc(th, -48.0, 19.0) + arc(th, -132.0, 19.0));
+  h += 0.07 * band(l.y, 7.5, 18.0, 2.5) * arc(th, -90.0, 12.0);
+  h += 0.11 * band(l.y, 8.5, 17.0, 2.5) * arc(th, 76.0, 10.0) - 0.09 * band(l.y, 8.0, 15.0, 2.5) * (arc(th, 46.0, 13.0) + arc(th, 112.0, 14.0));
+  // くるぶしの下の縁
+  h -= 0.20 * (bump(l, vec3f(2.5, 5.6, 5.5), vec3f(1.3, 1.0, 1.7)) + bump(l, vec3f(-2.5, 4.7, 4.4), vec3f(1.3, 1.0, 1.7)));
+  return h * shape.tendon.z;
+}
+// 足と下腿の距離場の継ぎ目の傾き。ふだんは 0 で水平。finalize で一度だけ求めて touch.w に置く
+// 足首を強く伸ばすと踵が継ぎ目より上へ来るので、後ろ上がり(正)にする
+// 足首を深く曲げて趾を反らすと趾先が継ぎ目より上へ来るので、前上がり(負)にする。傾けないと、はみ出した先が切り落とされる
+fn seamHeel(f: u32) -> f32 {
   let h = legInv(pose[f].legQ, pose[f].legP, qrot(pose[f].bodyQ, vec3f(0.0, 5.2, 0.2)) + pose[f].bodyP.xyz);
   return clamp((h.y + 2.6 - LCUT) / max(9.0 - h.z, 4.0), 0.0, 1.2);
 }
-fn seamY(e: f32, l: vec3f) -> f32 { return LCUT + e * (9.0 - l.z); }
+fn seamFit(f: u32) -> f32 {
+  let heel = seamHeel(f); if (heel > 0.0) { return heel; }
+  var e = 0.0;
+  for (var i = 0u; i < 5u; i++) { let n = pose[f].nailC[i]; let q = legInv(pose[f].legQ, pose[f].legP, n.xyz); e = max(e, (q.y + n.w + 0.9 - LCUT) / max(q.z - 1.0, 5.0)); }
+  return -min(e, 1.2);
+}
+// 靴の木型を作る時。革は張って渡るので、くるぶしやアキレス腱の細かな起伏を写さない。木型の姿勢は finalize を通らないので、傾きもその場で求める
+var<private> lastForm = false;
+fn seamTilt(f: u32) -> f32 { if (lastForm) { return seamHeel(f); } return pose[f].touch.w; }
+// 傾ける支点。後ろ上がりでは足の甲の側、前上がりでは脚の後ろ側に置き、反対側の継ぎ目を動かさない
+fn seamPivot(e: f32) -> f32 { return select(1.0, 9.0, e > 0.0); }
+fn seamY(e: f32, l: vec3f) -> f32 { return LCUT + e * (seamPivot(e) - l.z); }
 // 皮膚表面と、布・靴型の土台になる滑らかな外包
 fn footSDF(f: u32, p: vec3f) -> FootD {
   let bq = pose[f].bodyQ; let bp = pose[f].bodyP; let lp = pose[f].legP;
@@ -290,10 +318,17 @@ fn footSDF(f: u32, p: vec3f) -> FootD {
   d = smin(d, dl, 3.4);
   // 内果は前上方・外果は後下方にずれる
   let mal = shape.tendon.y;   // くるぶしを横へ出す量
-  let mm = ellipsoid(l - vec3f(1.52 + mal, 8.5, 5.9), vec3f(1.10, 3.0, 1.45));   // 上はすねの骨へ長く消える
-  let lm = ellipsoid(l - vec3f(-1.64 - mal, 7.6, 4.7), vec3f(1.00, 3.1, 1.10));
-  d = smin(d, mm, 2.2);
-  d = smin(d, lm, 2.0);
+  if (lastForm) {
+    d = smin(d, ellipsoid(l - vec3f(1.52 + mal, 8.5, 5.9), vec3f(1.10, 3.0, 1.45)), 2.2); d = smin(d, ellipsoid(l - vec3f(-1.64 - mal, 7.6, 4.7), vec3f(1.00, 3.1, 1.10)), 2.0);
+  } else {
+    // 上側は骨に沿って長く消え、下側は丸く終わる
+    let my = l.y - 8.5; let ly = l.y - 7.6;
+    let mm = ellipsoid(vec3f(l.x - 1.60 - mal, my * select(1.0, 0.55, my > 0.0), l.z - 5.9), vec3f(1.12, 1.9, 1.25));
+    let lm = ellipsoid(vec3f(l.x + 1.76 + mal, ly * select(1.0, 0.55, ly > 0.0), l.z - 4.7), vec3f(1.08, 1.8, 1.02));
+    d = smin(d, mm, 1.05);
+    d = smin(d, lm, 0.95);
+    if (abs(d) < 2.0) { d -= ankleForm(l); }
+  }
   // 踵骨隆起とアキレス腱の付着部をなだらかにつなぐ
   if (d < 1.6 && shape.tendon.x > 0.0) { d -= tendonRelief(f, lp.w, b); }
 

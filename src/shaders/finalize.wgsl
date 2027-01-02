@@ -24,6 +24,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     let c = bodyForward(P, toeForward(P.toes[i], vec3f(0.0, shape.nailH[i].x * 0.85, n.x + 0.25 * n.y)));
     pose[f].nailC[i] = vec4f(c, length(vec2f(n.y * 1.55, n.z)) + 0.25);
   }
+  pose[f].touch.w = seamFit(f);
   // 座る動作では、太ももの向きを CPU が決める
   let K = P.knee; let up = qrot(P.legQ, vec3f(0.0, 1.0, 0.0)); var a = kneeAngle(f); if (K.w > 0.0) { a = mix(a, clamp(atan2(up.z, up.y) + K.y, 0.02, 3.0), K.z); }
   pose[f].knee.x = a;

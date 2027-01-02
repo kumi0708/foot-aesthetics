@@ -19,7 +19,9 @@ fn strands(f: u32) -> u32 {
   return min(u32(look.ankB[f].z) + select(0u, 1u, ty == 2u), 3u);
 }
 fn outer(f: u32, p: vec3f) -> f32 {
-  var d = footSDF(f, p).skin - select(0.0, 0.03, look.texC[f].w > 0.5);
+  // 張った鎖は、くるぶしの上やアキレス腱の両わきの細いくぼみへ落ち込まずに渡る。くぼみの段に掛かると、張りと重さがつり合わず揺れ続ける
+  var skin = footSDF(f, p).skin; if (skin < 1.5) { lastForm = true; skin = min(skin, footSDF(f, p).skin); lastForm = false; }
+  var d = skin - select(0.0, 0.03, look.texC[f].w > 0.5);
   if (shoeP[f].a.y > 0.5) { let q = shoeLocal(shoeP[f], p); if (shoeIn(q)) { d = min(d, shoeDist(f, q).x); } }
   return d;
 }
