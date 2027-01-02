@@ -18,6 +18,10 @@ struct FootPose {
   vol: vec4f,    // 距離場ボリュームの原点
   toes: array<ToePose, 5>,
   nailC: array<vec4f, 5>,  // 爪の包含球(足ローカル)
+  rivQ: vec4f,   // この脚の座標を、もう片方の脚の座標へ移す回転(左右を裏返してから回す)
+  rivT: vec4f,   // 同じく移動。w = 尺度の比
+  touch: vec4f,  // 脚の触れ合い: x = 太ももが外へ開く傾き, y = 触れているか, z = 重なりの最大(cm)
+  press: array<vec4f, 3>,   // 触れて押される深さ(片脚ぶん, cm)。高さ 16cm から 5cm おき
   knee: vec4f,   // x = ひざの曲がり (rad), y = 座る時の太ももの後ろへの傾き, z = その度合い, w = 座る動作の最中か
   lap: array<vec4f, 2>,   // 服が包む太ももの軸(世界の座標): 裾, 股関節。w = 半径
 }
@@ -122,28 +126,78 @@ fn bend(sv: vec2f, s0: f32, len: f32, ang: f32) -> vec2f {
 const KS = 42.0; const KL = 9.0; const KZ = 4.9;
 var<private> legY: f32;      // 直前に調べた点の、伸ばした脚での高さ
 var<private> foldGap: f32;   // 直前に調べた点から、折り重なった肉の境目までの距離
-fn kneeStraight(a: f32, l: vec3f) -> vec3f {
-  foldGap = 1e3; if (a < 0.01 || (l.y < KS && a < 1.4)) { return l; }
+// K = (ひざの曲がり, 太ももが外へ開く傾き)
+fn spreadAt(y: f32) -> f32 { let u = max(y - KS, 0.0); return u * u / (u + 4.0); }
+fn kneeStraight(K: vec2f, l: vec3f) -> vec3f { var q = kneeUnbend(K.x, l); q.x += K.y * spreadAt(q.y); return q; }
+// 曲げた時の形の変わり方。関節のまわりを一様に曲げるとホースのようになるので、表と裏を分けて扱う。
+// 表: ひざ皿は靭帯ですねにつながっているので、すね側の皮膚はほとんど伸びず、ひざ皿の上の皮膚が伸びる。骨の張りで角が立ち、深く折ると平たくなる
+// 裏: 折り目で押された肉が、ふくらはぎの上と太ももの下へ逃げてふくらみ、へこまない
+// u = 曲がる区間の中の位置(0 = すね側, 1 = 太もも側), zb = 曲げた後の軸からの前後, y = 伸ばした時の高さ
+fn kneeSlide(a: f32, zb: f32) -> f32 { return 0.86 * (1.0 - exp(-0.9 * a)) * ramp(0.0, 3.5, zb); }
+fn kneeJut(a: f32) -> f32 { return 0.34 * ramp(1.7, 2.8, a) - 0.17 * ramp(0.2, 1.3, a) * ramp(2.3, 1.6, a); }
+fn kneePad(a: f32, y: f32) -> vec2f {   // ふくらみと、高さ方向の傾き
+  if (abs(y - 47.0) > 15.0) { return vec2f(0.0); } let h = 0.85 * ramp(0.4, 1.7, a); let p = (y - 38.6) / 3.6; let q = (y - 54.6) / 3.8;
+  let e = h * exp(-p * p); let d = h * exp(-q * q); return vec2f(e + d, -2.0 * (e * p / 3.6 + d * q / 3.8));
+}
+fn kneePadded(a: f32, y: f32, zb: f32) -> f32 { return zb + kneePad(a, y).x * ramp(-0.5, -4.0, zb); }
+// 曲げると皮膚が張って浮き出る、ひざの前の起伏(cm)。x = 高さ, yz = 横と上への傾き。伸ばした座標で、ひざ皿は高さ 48.2
+fn kneeBone(a: f32, x: f32, y: f32) -> vec3f {
+  let k = ramp(0.5, 1.5, a) * shape.tendon.z; if (k <= 0.0 || abs(y - 47.5) > 9.0) { return vec3f(0.0); }
+  var o = vec3f(0.0); let m = abs(x); let s = select(1.0, -1.0, x < 0.0);
+  let p = vec2f(x / 2.1, (y - 48.2) / 2.3); let r = dot(p, p); let e = 0.30 * exp(-r * r); o += vec3f(e, -4.0 * e * r * p.x / 2.1, -4.0 * e * r * p.y / 2.3);   // ひざ皿の平らな面
+  let q = vec2f((m - 2.5) / 1.15, (y - 44.9) / 2.0); let h = -0.34 * exp(-dot(q, q)); o += vec3f(h, -2.0 * h * q.x / 1.15 * s, -2.0 * h * q.y / 2.0);   // 靭帯の両わきのくぼみ
+  let t = vec2f(x / 2.4, (y - 52.3) / 1.4); let d = -0.17 * exp(-dot(t, t)); o += vec3f(d, -2.0 * d * t.x / 2.4, -2.0 * d * t.y / 1.4);   // ひざ皿の上のくぼみ
+  let b = vec2f(x / 1.3, (y - 42.2) / 1.5); let c = 0.07 * exp(-dot(b, b)); o += vec3f(c, -2.0 * c * b.x / 1.3, -2.0 * c * b.y / 1.5);   // すねの骨の出っ張り
+  return o * k;
+}
+fn kneeUnbend(a: f32, l: vec3f) -> vec3f {
+  let q = kneeUnroll(a, l); if (a < 0.5 || q.z < KZ) { return q; } return vec3f(q.xy, q.z - kneeBone(a, q.x, q.y).x * ramp(0.0, 3.0, q.z - KZ));
+}
+fn kneeUnroll(a: f32, l: vec3f) -> vec3f {
+  foldGap = 1e3; if (a < 0.01) { return l; }
+  if (l.y < KS && a < 1.4) { return vec3f(l.xy, KZ + kneePadded(a, l.y, l.z - KZ)); }
   // ひざ裏でふくらはぎと太ももが触れ合う深い曲げでは、二つの間の面を境に、近い方の肉として扱う
   let R = KL / a; let c = vec2f(l.y - KS, R - KZ + l.z); var ph = atan2(c.x, c.y); let mid = 0.5 * a - PI;
   if (a >= 1.4 && (ph < 0.0 || ph > a)) { let o = ph - mid; foldGap = length(c) * abs(sin(min(abs(o - TAU * round(o / TAU)), 0.5 * PI))); }
-  if (ph < mid) { ph += TAU; } if (ph <= 0.0) { return l; }
-  if (ph < a) { return vec3f(l.x, KS + ph * R, KZ + (length(c) - R) * select(1.0, 1.0 + kneeFlat(a, ph / a), length(c) > R)); }
-  let ca = cos(a); let sa = sin(a); return vec3f(l.x, KS + KL + c.x * ca - c.y * sa, KZ - R + c.x * sa + c.y * ca);
+  if (ph < mid) { ph += TAU; } if (ph <= 0.0) { return vec3f(l.xy, KZ + kneePadded(a, l.y, l.z - KZ)); }
+  if (ph < a) {
+    let u = ph / a; let zb = length(c) - R; let s = sin(PI * u);
+    return vec3f(l.x, KS + KL * (u + kneeSlide(a, zb) * u * (1.0 - u)), KZ + kneePadded(a, KS + KL * u, zb) + zb * kneeJut(a) * s * s * ramp(0.0, 3.0, zb));
+  }
+  let ca = cos(a); let sa = sin(a); let y = KS + KL + c.x * ca - c.y * sa; return vec3f(l.x, y, KZ + kneePadded(a, y, c.x * sa + c.y * ca - R));
 }
-// 深く折ったひざの前は、骨に張って平たくなる
-fn kneeFlat(a: f32, u: f32) -> f32 { return 0.34 * ramp(1.5, 2.8, a) * sin(PI * sat(u)); }
-fn kneeBent(a: f32, q: vec3f) -> vec3f {
-  if (q.y < KS || a < 0.01) { return q; }
-  var w = KZ - q.z; if (w < 0.0 && q.y < KS + KL) { w /= 1.0 + kneeFlat(a, (q.y - KS) / KL); }
-  let v = bend(vec2f(q.y, w), KS, KL, a); return vec3f(q.x, v.x, KZ - v.y);
+// 伸ばした座標から、曲げた後の位置 (曲げる前の高さ, 軸からの前後) を求める
+fn kneeFind(a: f32, q0: vec3f) -> vec2f {
+  var q = q0; if (q0.z > KZ - 1.0) { let h = kneeBone(a, q.x, q.y).x; for (var i = 0; i < 3; i++) { q.z = q0.z + h * ramp(0.0, 3.0, q.z - KZ); } }
+  let m = (q.y - KS) / KL; let on = m > 0.0 && m < 1.0; var zb = q.z - KZ; var y = q.y; let J = kneeJut(a);
+  for (var i = 0; i < 5; i++) {
+    var g = 1.0;
+    if (on) { let k = kneeSlide(a, zb); let u = 2.0 * m / (1.0 + k + sqrt(max((1.0 + k) * (1.0 + k) - 4.0 * k * m, 0.0))); let s = sin(PI * u); y = KS + KL * u; g = 1.0 + J * s * s * ramp(0.0, 3.0, zb); }
+    zb = (q.z - KZ - kneePad(a, y).x * ramp(-0.5, -4.0, zb)) / g;
+  }
+  return vec2f(y, zb);
 }
+fn kneeBent(K: vec2f, q0: vec3f) -> vec3f {
+  let a = K.x; let q = vec3f(q0.x - K.y * spreadAt(q0.y), q0.yz);
+  if (a < 0.01) { return q; } let b = kneeFind(a, q); if (q.y < KS) { return vec3f(q.xy, KZ + b.y); }
+  let v = bend(vec2f(b.x, -b.y), KS, KL, a); return vec3f(q.x, v.x, KZ - v.y);
+}
+fn rampD(a: f32, b: f32, x: f32) -> f32 { let t = sat((x - a) / (b - a)); return 6.0 * t * (1.0 - t) / (b - a); }
 // 伸ばした形での勾配を、曲げた後の向きへ直す。q は伸ばした座標
-fn kneeTurn(a: f32, q: vec3f, g: vec3f) -> vec3f {
-  if (q.y < KS || a < 0.01) { return g; }
-  let ph = min((q.y - KS) / KL, 1.0) * a; let c = cos(ph); let s = sin(ph); let R = KL / a;
-  let gs = g.y * select(1.0, R / max(R - (KZ - q.z), 2.0), q.y < KS + KL); let gv = -g.z;
-  return vec3f(g.x, gs * c - gv * s, -(gs * s + gv * c));
+fn kneeTurn(K: vec2f, q: vec3f, g0: vec3f) -> vec3f {
+  let a = K.x; let w = max(q.y - KS, 0.0); var g = vec3f(g0.x, g0.y + g0.x * K.y * w * (w + 8.0) / sq(w + 4.0), g0.z);
+  if (a < 0.01) { return g; }
+  if (q.z > KZ) { let x = q.x - K.y * spreadAt(q.y); let h = kneeBone(a, x, q.y); let z = q.z - KZ + h.x; g = vec3f(g.xy - g.z * h.yz * ramp(0.0, 3.0, z), g.z * (1.0 - h.x * rampD(0.0, 3.0, z))); }
+  let b = kneeFind(a, vec3f(q.x - K.y * spreadAt(q.y), q.yz)); let zb = b.y; let P = kneePad(a, b.x); let s3 = ramp(-0.5, -4.0, zb);
+  var gs = g.y + g.z * P.y * s3; var gz = g.z * (1.0 + P.x * rampD(-0.5, -4.0, zb));
+  if (q.y < KS) { return vec3f(g.x, gs, gz); }
+  let u = min((b.x - KS) / KL, 1.0);
+  if (u < 1.0) {
+    let R = KL / a; let s = sin(PI * u); let J = kneeJut(a); let r2 = ramp(0.0, 3.0, zb);
+    gs = g.y * (1.0 + kneeSlide(a, zb) * (1.0 - 2.0 * u)) + g.z * (P.y * s3 + zb * J * r2 * PI * sin(TAU * u) / KL); gs *= R / max(R + zb, 2.0);
+    gz += g.y * KL * u * (1.0 - u) * 0.86 * (1.0 - exp(-0.9 * a)) * rampD(0.0, 3.5, zb) + g.z * J * s * s * (r2 + zb * rampD(0.0, 3.0, zb));
+  }
+  let ph = u * a; let c = cos(ph); let s = sin(ph); return vec3f(g.x, gs * c + gz * s, gz * c - gs * s);
 }
 
 struct ToeLocal { p: vec3f, q: vec3f }  // p = (横, 上, 軸)

@@ -14,7 +14,7 @@ struct SkinInfo {
 const FAR = 2.1;   // 趾の軸からの距離(太さに対する比)の上限
 fn skinInfo(P: FootPose, p: vec3f) -> SkinInfo {
   var r: SkinInfo;
-  r.b = bodyLocal(P, p); r.l = kneeStraight(P.knee.x, legLocal(P, p));
+  r.b = bodyLocal(P, p); r.l = kneeStraight(vec2f(P.knee.x, P.touch.x), legLocal(P, p));
   r.toe = -1; r.toeW = 0.0; r.near = 0.0; r.rp = r.b;
   if (r.b.z > 13.5) {
     var best = 1e3;

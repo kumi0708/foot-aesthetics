@@ -17,11 +17,49 @@ fn coarseUV(f: u32, q: vec3f) -> vec3f {
 @bind var legT: texture_3d<f32>;
 fn legOf(f: u32, p: vec3f) -> vec3f { return legInv(pose[f].legQ, pose[f].legP, p); }
 // 脚の距離場(下腿の座標)。布は肌のすぐ外に一定の厚みで重なる。箱の外では、距離を大きく見積もらない
+fn kneeV(f: u32) -> vec2f { return vec2f(pose[f].knee.x, pose[f].touch.x); }
+fn rival(f: u32, l: vec3f) -> vec3f { return qrot(pose[f].rivQ, vec3f(-l.x, l.yz) * pose[f].rivT.w) + pose[f].rivT.xyz; }
+// 長いブーツの中で、肌から革の外側までの厚み
+fn bootSkin(f: u32, y: f32) -> f32 { return select(0.0, 0.28, shoeP[f].b.z > 0.0 && y < shoeP[f].b.y); }
+// 触れた面の様子: x = 脇のふくらみ(cm), y = 縁の丸み(cm)。深く押されるほど大きく、軽く触れるだけの所では縁を立ててすき間を作らない。
+// つぶれて減った断面積の半分を、接触面の両脇の幅 3.5cm へ配る
+fn pressAt(f: u32, y: f32) -> vec2f {
+  let x = clamp((y - 16.0) / 5.0, 0.0, 10.999); let i = u32(floor(x)); let t = x - floor(x); let j = i + 1u;
+  let c = mix(pose[f].press[i / 4u][i % 4u], pose[f].press[j / 4u][j % 4u], t * t * (3.0 - 2.0 * t));
+  return vec2f(min(0.76 * c * sqrt(c), 0.5), min(0.16 + 1.3 * c, TOUCHK));
+}
+// 触れ合う二つの肉。a, b = 自分と相手の面までの距離。両方から同じ深さの所に境の面ができ、その脇では押しのけられた肉がふくらむ
+const TOUCHK = 0.9;    // 境の面の縁の丸みの最大(cm)
+const TOUCHG = 0.005;  // 境の面に残るすき間の半分(cm)
+fn lobe(x: f32) -> f32 { return ramp(-1.5, 0.6, x) * ramp(4.2, 0.6, x); }
+fn touching(f: u32, y: f32, a: f32, b: f32) -> f32 {
+  let h = pressAt(f, y); let u = a - h.x * lobe(b); let v = b - h.x * lobe(a); return smax(u, 0.5 * (u - v) + TOUCHG, h.y);
+}
+// 触れ合った後の面の値と勾配。ga, gb は同じ座標での勾配
+fn touchGrad(f: u32, y: f32, a: f32, ga: vec3f, b: f32, gb: vec3f) -> vec4f {
+  let H = pressAt(f, y); let h = H.x; let e = 0.02; let la = h * (lobe(a + e) - lobe(a - e)) / (2.0 * e); let lb = h * (lobe(b + e) - lobe(b - e)) / (2.0 * e);
+  let u = a - h * lobe(b); let v = b - h * lobe(a); let gu = ga - lb * gb; let gv = gb - la * ga; let i = 0.5 * (u - v) + TOUCHG;
+  let w = 0.5 * sq(max(H.y - abs(u - i), 0.0) / H.y); return vec4f(mix(gu, 0.5 * (gu - gv), select(1.0 - w, w, u > i)), smax(u, i, H.y));
+}
+// もう片方の脚の、面の勾配(足 f の座標)と値
+fn rivalGrad(f: u32, l: vec3f, ch: u32) -> vec4f {
+  let o = 1u - f; let K = kneeV(o); let r = rival(f, l); let d = (legRaw(o, r, false) - bootSkin(o, legY)) / pose[f].rivT.w; if (d > 4.5) { return vec4f(0.0, 0.0, 0.0, d); }
+  let s = kneeStraight(K, r); let g = legGradS(s, ch);
+  return vec4f(dirToFoot(f, dirFromFoot(o, qrot(pose[o].legQ, kneeTurn(K, s, g.xyz)))), d);
+}
 fn legD(f: u32, l: vec3f) -> vec2f {
-  let q = kneeStraight(pose[f].knee.x, l); let gap = foldGap; legY = q.y; let c = clamp(q, LEG0 + LVOX, LEG0 + LEXT - LVOX); let out = length(q - c);
-  let t = textureSampleLevel(legT, lin, (c - LEG0) / LEXT, 0.0).x; let d = select(t, max(out, t - out), out > 0.0 && t > 0.0);
-  let e = select(d, min(d, gap + 0.25), d > 0.0);   // 折り重なった反対側の肉を、飛び越えない
+  var e = legRaw(f, l, true);
+  if (pose[f].touch.y > 0.5) {
+    if (e < 2.6) { let y = legY; if (y > 14.0) { let b = legRaw(1u - f, rival(f, l), false); e = touching(f, y, e, (b - bootSkin(1u - f, legY)) / pose[f].rivT.w); legY = y; } }
+    else { e -= 0.6; }
+  }
   return vec2f(e, e - select(0.0, LEGCLOTH, look.texC[f].w > 0.5));
+}
+// 片脚だけの距離。fold = 折り重なった反対側の肉を、飛び越えないようにする
+fn legRaw(f: u32, l: vec3f, fold: bool) -> f32 {
+  let q = kneeStraight(kneeV(f), l); let gap = foldGap; legY = q.y; let c = clamp(q, LEG0 + LVOX, LEG0 + LEXT - LVOX); let out = length(q - c);
+  let t = textureSampleLevel(legT, lin, (c - LEG0) / LEXT, 0.0).x; let d = select(t, max(out, t - out), out > 0.0 && t > 0.0);
+  return select(d, min(d, gap + 0.25), fold && d > 0.0);
 }
 // p は足ローカル。x = 皮膚, y = 布の外包
 // 継ぎ目より上の点が、下腿の側に属するか。傾いた継ぎ目の間では、外にある方の面を採る
@@ -71,8 +109,9 @@ fn boxHit(o: vec3f, d: vec3f, lo: vec3f, hi: vec3f) -> vec2f {
 }
 
 fn legGrad(f: u32, l: vec3f) -> vec4f {
-  let a = pose[f].knee.x; let sl = kneeStraight(a, l); let g = legGradS(sl, 0u);
-  return vec4f(qrot(pose[f].legQ, kneeTurn(a, sl, g.xyz)), g.w);
+  let K = kneeV(f); let sl = kneeStraight(K, l); let g = legGradS(sl, 0u); let ga = qrot(pose[f].legQ, kneeTurn(K, sl, g.xyz));
+  if (pose[f].touch.y > 0.5 && sl.y > 14.0) { let b = rivalGrad(f, l, 0u); if (b.w < 4.5) { return touchGrad(f, sl.y, g.w, ga, b.w, b.xyz); } }
+  return vec4f(ga, g.w);
 }
 // 伸ばした脚の座標での勾配。ch: 0 = 肌, 1 = 革の下地
 fn legGradS(sl: vec3f, ch: u32) -> vec4f {
@@ -92,9 +131,9 @@ fn belowCut(f: u32, lo: vec3f, ld: vec3f, r: vec2f) -> vec2f {
   let x = (h - y) / v; return select(vec2f(max(r.x, x), r.y), vec2f(r.x, min(r.y, x)), v > 0.0);
 }
 // 脚との交差。曲がったひざの上と下を別々の箱で囲み、両方を覆う区間を進む
-fn legSpan(f: u32, lo: vec3f, ld: vec3f, top: f32, pad: f32) -> vec2f { return legSpanK(pose[f].knee.x, lo, ld, top, pad); }
-fn legSpanK(a: f32, lo: vec3f, ld: vec3f, top: f32, pad: f32) -> vec2f {
-  let w4 = vec4f(-pad, pad, -pad, pad); let S = shape.legBox[0] + w4; let T = shape.legBox[1] + w4; let hi = min(top, LEG0.y + LEXT.y - 0.3);
+fn legSpan(f: u32, lo: vec3f, ld: vec3f, top: f32, pad: f32) -> vec2f { return legSpanK(kneeV(f), lo, ld, top, pad); }
+fn legSpanK(K: vec2f, lo: vec3f, ld: vec3f, top: f32, pad0: f32) -> vec2f {
+  let a = K.x; let pad = pad0 + select(0.0, 0.5, K.y > 0.0); let jut = 1.6 * ramp(0.05, 1.2, a); let w4 = vec4f(-pad, pad, -pad - 0.6 * jut, pad + jut); let S = shape.legBox[0] + w4; let T = shape.legBox[1] + w4 - vec4f(34.0 * K.y, 0.0, 0.0, 0.0); let hi = min(top, LEG0.y + LEXT.y - 0.3);
   var o = lo; var d = ld; var back = S.z; var up = KS + KL;
   if (a >= 0.01) {
     // 太ももの側は、曲げ終わりから先だけを、太ももに沿う座標で囲む
@@ -108,12 +147,12 @@ fn legSpanK(a: f32, lo: vec3f, ld: vec3f, top: f32, pad: f32) -> vec2f {
   return vec2f(min(A.x, B.x), max(A.y, B.y));
 }
 fn marchLeg(f: u32, lo: vec3f, ld: vec3f, t0: f32, t1: f32, ch: u32, steps: i32, top: f32) -> f32 {
-  let bx = legSpan(f, lo, ld, top, 0.0);
+  let bx = legSpan(f, lo, ld, top, 0.0); let pace = select(0.94, 0.82, pose[f].touch.y > 0.5);
   var t = max(t0, bx.x); let te = min(t1, bx.y); if (t >= te) { return -1.0; } let hi = min(top, LEG0.y + LEXT.y - 0.3); var near = 1.0;
   for (var i = 0; i < steps; i++) {
     let v = legD(f, lo + ld * t); let h = max(select(v.x, v.y, ch == 1u), legY - hi);
     if (h < 0.0015) { if (h < 0.0 && i > 0) { t += h; } return max(t, 1e-4); }
-    t += max(h * 0.94, 0.006); near = h;
+    t += max(h * pace, 0.006); near = h;
     if (t > te) { if (ch == 1u && t1 <= bx.y) { return te; } return -1.0; }
   }
   return select(-1.0, t, near < 0.04);   // 面すれすれで歩数を使い切った光線は、当たりとみなす

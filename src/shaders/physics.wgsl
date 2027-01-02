@@ -176,7 +176,7 @@ const RECOIL = 600.0;
 const SWITCH_HL = 0.17;   // 差が半分になる時間(秒)
 fn packGoal(g: Goal) -> array<vec4f, 6> {
   return array<vec4f, 6>(vec4f(g.leg, g.lift), vec4f(g.pitch, g.roll, g.ankle, g.inv), vec4f(g.load, g.spread, g.piv, 0.0),
-    vec4f(g.mtp[0], g.mtp[1], g.mtp[2], g.mtp[3]), vec4f(g.mtp[4], g.pip[0], g.pip[1], g.pip[2]), vec4f(g.pip[3], g.pip[4], 0.0, 0.0));
+    vec4f(g.mtp[0], g.mtp[1], g.mtp[2], g.mtp[3]), vec4f(g.mtp[4], g.pip[0], g.pip[1], g.pip[2]), vec4f(g.pip[3], g.pip[4], mo.seatC.w, 0.0));
 }
 fn unpackGoal(v: array<vec4f, 6>) -> Goal {
   var g: Goal; g.leg = v[0].xyz; g.lift = v[0].w; g.pitch = v[1].x; g.roll = v[1].y; g.ankle = v[1].z; g.inv = v[1].w;
@@ -186,10 +186,11 @@ fn unpackGoal(v: array<vec4f, 6>) -> Goal {
 }
 fn blendGoal(f: u32, raw: Goal, keep: bool) -> Goal {
   let r = packGoal(raw); var o = r; let y = 1.3862944 / mix(SWITCH_HL, 0.30, sat(mo.gait * 1.5)); let e = exp(-y * mo.dt); let old = mo.man2.y < 0.5;
+  let turn = bodies[2u * NB + f * 6u + 5u].p.z != mo.seatC.w;   // 座る動作の出入りでは、小さな差も必ずつなぐ
   for (var i = 0u; i < 6u; i++) {
     var S = bodies[2u * NB + f * 6u + i]; let lim = select(vec4f(0.08), select(vec4f(0.6), vec4f(0.15), i == 2u), i == 0u || i == 2u);
     if (!old) { S = Body(r[i], vec4f(0.0), vec4f(0.0), vec4f(0.0)); }
-    let jump = abs(r[i] - S.p - S.q) > lim;
+    let jump = (abs(r[i] - S.p - S.q) > lim) | vec4<bool>(turn && old);
     var x = select(S.v, S.v + S.p - r[i], jump); var v = select(S.w, S.w + S.q / mo.dt, jump);
     let j = v + x * y; x = e * (x + j * mo.dt); v = e * (v - j * y * mo.dt);
     o[i] = r[i] + x;

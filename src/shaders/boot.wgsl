@@ -2,7 +2,7 @@
 // 下腿の座標で BLB より下は靴の距離場、上はここが受け持ち、境目の少し上までを混ぜて段をなくす
 struct BootF { d: f32, last: f32, cut: f32, lace: f32, q: vec3f, turn: f32, zip: f32 }   // q = 閉じて伸ばした筒での位置
 // 筒のひざの曲がり。脚から離れた筒はまっすぐ立つ
-fn shaftKnee(f: u32) -> f32 { return pose[f].knee.x * (1.0 - shoeP[f].z.z); }
+fn shaftKnee(f: u32) -> vec2f { return kneeV(f) * (1.0 - shoeP[f].z.z); }
 fn shaftOf(f: u32, p: vec3f) -> vec3f { return legInv(shoeP[f].sq, shoeP[f].sp, p); }
 
 // 履き口の線。正の側に革はない。q = 伸ばした脚の座標
@@ -26,7 +26,7 @@ fn bootRaw(f: u32, q: vec3f) -> f32 {
 fn bootField(f: u32, p: vec3f, l: vec3f) -> BootF {
   var q = kneeStraight(shaftKnee(f), l); var zip = -1e3; var turn = 0.0;
   if (SHOE_OPEN && shoeP[f].z.x > 0.0) { let R = unroll(shoeP[f].z, shoeP[f].b.w, q); q = R.p; zip = R.cut * 0.94; turn = R.turn; }
-  var last = bootRaw(f, q);
+  var last = bootRaw(f, q); if (bootTouch(f, l, last)) { last = touching(f, q.y, last, bootRival(f, l)); }
   if (l.y < BLB + 1.6 && last < 1.2) {
     let s = shoeLocal(shoeP[f], p);
     if (shoeIn(s)) { last = mix(textureSampleLevel(shoeT, lin, shoeUV(f, s), 0.0).y, last, ramp(BLB + 0.1, BLB + 1.5, l.y)); }
@@ -35,6 +35,9 @@ fn bootField(f: u32, p: vec3f, l: vec3f) -> BootF {
   if (look.shoeB[f].x == 14.0) { let S = shoeP[f]; lace = laceD(qrot(S.lq, qrot(S.sq, q) + S.sp.xyz) + S.lp.xyz, last, S.lp.w + S.b.y - 0.6); }
   return BootF(min(shoeSheet(last, max(cut, zip), false), lace), last, cut, lace, q, turn, zip);
 }
+// 履いて落ち着いた筒は、もう片方の脚に押されて肌と同じようにつぶれる
+fn bootTouch(f: u32, l: vec3f, d: f32) -> bool { return pose[f].touch.y > 0.5 && shoeP[f].z.z <= 0.0 && l.y > 14.0 && d < 2.6; }
+fn bootRival(f: u32, l: vec3f) -> f32 { let d = legRaw(1u - f, rival(f, l), false); return (d - bootSkin(1u - f, legY)) / pose[f].rivT.w; }
 // 光線の区間を、境目の下側(below)か上側へ縮める
 fn bootClip(lo: vec3f, ld: vec3f, r: vec2f, below: bool) -> vec2f {
   if (abs(ld.y) < 1e-5) { return select(vec2f(1.0, 0.0), r, (lo.y < BLB) == below); }
@@ -56,5 +59,5 @@ fn bootMarch(f: u32, o: vec3f, d: vec3f, t0: f32, tmax: f32, steps: i32) -> f32 
 // 脚の表面の点が、筒に覆われているか
 fn bootOver(f: u32, p: vec3f) -> bool {
   if (shoeP[f].b.z <= 0.0 || (SHOE_OPEN && shoeP[f].z.z > 0.0)) { return false; }
-  let l = legOf(f, p); return l.y > 9.0 && kneeStraight(pose[f].knee.x, l).y < shoeP[f].b.y - 0.2;
+  let l = legOf(f, p); return l.y > 9.0 && kneeStraight(kneeV(f), l).y < shoeP[f].b.y - 0.2;
 }

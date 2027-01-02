@@ -27,7 +27,4 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
   // 座る動作では、太ももの向きを CPU が決める
   let K = P.knee; let up = qrot(P.legQ, vec3f(0.0, 1.0, 0.0)); var a = kneeAngle(f); if (K.w > 0.0) { a = mix(a, clamp(atan2(up.z, up.y) + K.y, 0.02, 3.0), K.z); }
   pose[f].knee.x = a;
-  let T = shape.legBox[1]; let r = 0.25 * (T.y - T.x + T.w - T.z) * frame.footS[f].x; let z = mix(KZ, 0.5 * (T.z + T.w), 0.8);
-  pose[f].lap[0] = vec4f(fromFoot(f, pose[f].legP.xyz + qrot(P.legQ, kneeBent(a, vec3f(-1.0, LAPHEM, z)))), r * 1.01);
-  pose[f].lap[1] = vec4f(fromFoot(f, pose[f].legP.xyz + qrot(P.legQ, kneeBent(a, vec3f(-1.6, 85.0, z)))), r * 1.22);
 }

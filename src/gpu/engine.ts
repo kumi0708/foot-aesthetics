@@ -50,6 +50,7 @@ import softSrc from '../shaders/soft.wgsl?raw';
 import motionSrc from '../shaders/motion.wgsl?raw';
 import physicsSrc from '../shaders/physics.wgsl?raw';
 import finalizeSrc from '../shaders/finalize.wgsl?raw';
+import touchSrc from '../shaders/touch.wgsl?raw';
 import { StructLayout } from './layout.ts';
 import { ShaderLib, type Kernel, type Resource } from './kernel.ts';
 import { GpuTimer } from './timer.ts';
@@ -70,7 +71,7 @@ export const FrameLayout = new StructLayout('Frame', {
   foot: ['vec4f', 2], footS: ['vec4f', 2], strip: 'vec4f', // strip.x = 照明の計算を始める行
 });
 export const ShapeLayout = new StructLayout('Shape', { tendon: 'vec4f', nail: ['vec4f', 5], nailH: ['vec4f', 5], toeRest: ['vec4f', 5], toeLen: ['vec4f', 2], legBox: ['vec4f', 2], leg: 'vec4f' });
-export const POSE_FLOATS = 112;
+export const POSE_FLOATS = 136;
 const SHOE_DIM = [112, 256, 288] as const;
 /** 靴1足ぶんの状態(ShoePose)の大きさ */
 export const SHOE_FLOATS = 40;
@@ -117,7 +118,7 @@ export class Engine {
   private lookAge = 0;
   frameIndex = 0;
   adapterInfo = '';
-  private k!: Record<'bakeOpen' | 'bakefineOpen' | 'bake' | 'bakefine' | 'finalize' | 'temporal' | 'atrous' | 'sss' | 'composite' | 'bloom' | 'dof' | 'taau' | 'shoebake' | 'shoeblur' | 'shoecoarse' | 'shoerelax' | 'legbake', Kernel>;
+  private k!: Record<'bakeOpen' | 'bakefineOpen' | 'bake' | 'bakefine' | 'finalize' | 'touch' | 'temporal' | 'atrous' | 'sss' | 'composite' | 'bloom' | 'dof' | 'taau' | 'shoebake' | 'shoeblur' | 'shoecoarse' | 'shoerelax' | 'legbake', Kernel>;
   private post!: { kernel: Kernel; pipeline: GPURenderPipeline };
   buf: Record<string, GPUBuffer> = {};
   private vol!: Record<string, GPUTexture>;
@@ -238,8 +239,9 @@ export class Engine {
       lib.compute('shoerelax', [...lastHead, shoeRelaxSrc], ['main']),
       lib.render('post', [common, FrameLayout.wgsl, LookLayout.wgsl, postSrc], fmt),
     ]);
+    const touch = await lib.compute('touch', [...head, spaceSrc, sceneSrc, touchSrc], ['main']);
     const legbake = await lib.compute('legbake', [common, consts, ShapeLayout.wgsl, softSampleSrc, footSrc, legBakeSrc], ['main']);
-    this.k = { legbake, bakeOpen, bakefineOpen, bake: bake ?? bakeOpen, bakefine: bakefine ?? bakefineOpen, finalize, temporal, atrous, sss, composite, bloom, dof, taau, shoebake, shoeblur, shoecoarse, shoerelax };
+    this.k = { touch, legbake, bakeOpen, bakefineOpen, bake: bake ?? bakeOpen, bakefine: bakefine ?? bakefineOpen, finalize, temporal, atrous, sss, composite, bloom, dof, taau, shoebake, shoeblur, shoecoarse, shoerelax };
     this.post = post;
     const mk = (size: number, usage: number) => d.createBuffer({ size, usage: usage | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
     const S = GPUBufferUsage.STORAGE, U = GPUBufferUsage.UNIFORM;
@@ -497,6 +499,7 @@ export class Engine {
     if (this.dirty) {
       const open = this.feature(s) & 8, bake = open ? this.k.bakeOpen : this.k.bake, fine = open ? this.k.bakefineOpen : this.k.bakefine;
       run('finalize', this.k.finalize, 'main', B, 2);
+      run('touch', this.k.touch, 'main', { ...B, ...vols }, 1);
       d.queue.writeBuffer(B.args!, 0, new Uint32Array([0, 1, 1, 0]));
       const r = { ...B, shoeT: V.shoeT!, lin: this.lin, coarseOut: V.coarseT! };
       run('bake.coarse', bake, 'coarse', r, VOL.cnx / 2, VOL.cny / 4, VOL.cnz / 4);

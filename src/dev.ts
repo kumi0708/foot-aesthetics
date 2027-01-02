@@ -113,6 +113,36 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     enc.copyBufferToBuffer(r, 0, b, 0, 16); d.queue.submit([enc.finish()]); await b.mapAsync(GPUMapMode.READ); const u = new Uint32Array(b.getMappedRange().slice(0)); b.destroy(); r.destroy();
     return [0, 1].map((f) => { const v = u[f * 2]!; return { depth: (v >>> 24) / 20, at: [((v >>> 17) & 127) / 10 - 5.6, ((v >>> 9) & 255) / 10 - 0.15, (v & 511) / 10 - 1.2], volume: u[f * 2 + 1]! * 0.008 }; });
   };
+  /** 左右の脚の重なり。両方の内側にある点の深さの最大(mm)。負はすき間。open = 太ももが外へ開いた角度(度), press = 触れて押される深さ(mm) */
+  const LEGS = `const SHOE_OPEN = false;
+@bind var<uniform> frame: Frame;
+@bind var<uniform> shape: Shape;
+@bind var<uniform> look: Look;
+@bind var<storage, read> tab: array<f32>;
+@bind var<storage, read> disp: array<vec4f>;
+@bind var<storage, read> pose: array<FootPose, 2>;
+@bind var<storage, read> shoeP: array<ShoePose, 2>;
+@bind var coarseT: texture_3d<f32>;
+@bind var fineT: texture_3d<f32>;
+@bind var shoeT: texture_3d<f32>;
+@bind var lin: sampler;
+@bind var<storage, read_write> res: array<atomic<i32>, 2>;
+@compute @workgroup_size(4, 4, 4)
+fn main(@builtin(global_invocation_id) g: vec3u) {
+  let q = vec3f(-12.0 + 0.4 * f32(g.x), 15.0 + 1.2 * f32(g.y), -5.0 + 0.4 * f32(g.z)); let l = kneeBent(kneeV(0u), q);
+  let p = fromFoot(0u, pose[0].legP.xyz + qrot(pose[0].legQ, l)); let m = legOf(1u, toFoot(1u, p));
+  atomicMax(&res[0], i32(-10000.0 * max(legD(0u, l).x, legD(1u, m).x)) + 1000000);
+  atomicMax(&res[1], i32(-10000.0 * max(legRaw(0u, l, false), legRaw(1u, m, false))) + 1000000);
+}`;
+  let legK: any;
+  const legs = async () => {
+    const e = engine as any, d = engine.device; legK ??= await e.lib.compute('legs', [...e.sources.visible.slice(0, 11), LEGS], ['main']);
+    const r = d.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC }), b = d.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const enc = d.createCommandEncoder(), p = enc.beginComputePass(); p.setPipeline(legK.pipes.main); p.setBindGroup(0, legK.bind({ ...e.buf, ...e.view, lin: e.lin, res: r })); p.dispatchWorkgroups(15, 12, 15); p.end();
+    enc.copyBufferToBuffer(r, 0, b, 0, 16); d.queue.submit([enc.finish()]); await b.mapAsync(GPUMapMode.READ); const u = new Int32Array(b.getMappedRange().slice(0)); b.destroy(); r.destroy();
+    const P = await readBuffer('pose'), n = P.length / 2, at = n - KNEE - 16;
+    return { left: (u[0]! - 1e6) / 1000, raw: (u[1]! - 1e6) / 1000, open: [0, n].map((o) => (P[o + at]! * 180) / Math.PI), press: 10 * Math.max(...P.slice(at + 4, at + 16), ...P.slice(n + at + 4, n + at + 16)) };
+  };
   /** 脱ぐ(dir=0)・履く(dir=1)動きを通しで進め、一定間隔で重なりを測る */
   const doffing = async (o: { params?: object; dir?: number; every?: number; trace?: boolean; idle?: boolean }) => {
     const st = merge(defaultState(), o.params ?? {}); const ph = engine.physics, dir = o.dir ?? 0, every = o.every ?? 6;
@@ -151,7 +181,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     }
     return out;
   };
-  (globalThis as any).__fa = { donTrack, knees, overlap, doffing, simulate, perf, diag: () => engine.physics.diagnose(), ready: true, engine, capture };
+  (globalThis as any).__fa = { donTrack, knees, overlap, doffing, simulate, perf, readBuffer, legs, diag: () => engine.physics.diagnose(), ready: true, engine, capture };
 } catch (e) {
   (globalThis as any).__faError = String(e);
   throw e;

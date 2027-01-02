@@ -60,23 +60,25 @@ fn bootShade(f: u32, h: vec3f, px: f32) -> BootS {
   }
   bootL = sl; bootOn = true; let m = shoeSurface(f, ShoeR(reg, B.cut), q, n, px);
   // ひざ裏に寄る横じわ。曲げるほど深い
-  let lf = legFit(sl, shaftKnee(f)).y * ramp(38.0, 42.0, sl.y); let wv = vnoised(vec3f(atan2(sl.z - KZ, sl.x) * 1.4, sl.y * 0.5, 4.0)).w;
-  var gr = m.grad; gr.y += lf * (0.10 + 0.25 * shaftKnee(f)) * cos(sl.y * 3.3 + wv * 4.5) * ramp(-0.5, 0.4, wv + 0.2);
+  let lf = legFit(sl, shaftKnee(f).x).y * ramp(38.0, 42.0, sl.y); let wv = vnoised(vec3f(atan2(sl.z - KZ, sl.x) * 1.4, sl.y * 0.5, 4.0)).w;
+  var gr = m.grad; gr.y += lf * (0.10 + 0.25 * shaftKnee(f).x) * cos(sl.y * 3.3 + wv * 4.5) * ramp(-0.5, 0.4, wv + 0.2);
   n = normalize(n - (gr - n * dot(gr, n)));
   let t = qrot(qinv(rq), n); let c = cos(B.turn); let s = sin(B.turn);   // 開いた分だけ、面の向きを戻す
-  return BootS(normalize(qrot(S.sq, kneeTurn(shaftKnee(f), st, vec3f(t.x * c - t.z * s, t.y, t.x * s + t.z * c)))), m);
+  var nf = normalize(qrot(S.sq, kneeTurn(shaftKnee(f), st, vec3f(t.x * c - t.z * s, t.y, t.x * s + t.z * c))));
+  let raw = bootRaw(f, sl); if (reg == 0.0 && bootTouch(f, l, raw)) { let g = rivalGrad(f, l, 1u); nf = normalize(touchGrad(f, sl.y, raw, nf, g.w, g.xyz).xyz); }
+  return BootS(nf, m);
 }
 fn extra(f: u32, q: vec3f) -> f32 { return bootRaw(f, q) - textureSampleLevel(legT, lin, (q - LEG0) / LEXT, 0.0).y; }
 // 脚について動く革の、前フレームの位置
 fn bootPrev(f: u32, h: vec3f) -> vec3f {
   var l = kneeStraight(shaftKnee(f), shaftOf(f, h)); let Q = shoePrev[f]; if (SHOE_OPEN && shoeP[f].z.x > 0.0) { l = enroll(Q.z, unroll(shoeP[f].z, shoeP[f].b.w, l).p); }
-  return qrot(Q.sq, kneeBent(posePrev[f].knee.x * (1.0 - Q.z.z), l)) + Q.sp.xyz;
+  return qrot(Q.sq, kneeBent(vec2f(posePrev[f].knee.x, posePrev[f].touch.x) * (1.0 - Q.z.z), l)) + Q.sp.xyz;
 }
 
 fn prevPos(f: u32, p: vec3f, si: SkinInfo) -> vec3f {
   // 同じ静止点が前フレームでどこにあったかを一次近似で求める
   let P = pose[f]; let Q = posePrev[f];
-  if (si.legW > 0.5) { return qrot(Q.legQ, kneeBent(Q.knee.x, si.l)) + Q.legP.xyz; }
+  if (si.legW > 0.5) { return qrot(Q.legQ, kneeBent(vec2f(Q.knee.x, Q.touch.x), si.l)) + Q.legP.xyz; }
   var b = si.b;
   if (si.toe >= 0) {
     let q2 = toeLocal(Q.toes[si.toe], b);
@@ -119,7 +121,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     let c = cos(si.pitch); let s = sin(si.pitch);
     var gb = sk.grad;
     gb = mix(vec3f(gb.x, gb.y * c + gb.z * s, -gb.y * s + gb.z * c), gb, si.legW);
-    let gw = select(qrot(P.bodyQ, gb), qrot(P.legQ, kneeTurn(P.knee.x, si.l, gb)), si.legW > 0.5);
+    let gw = select(qrot(P.bodyQ, gb), qrot(P.legQ, kneeTurn(kneeV(bf), si.l, gb)), si.legW > 0.5);
     n = normalize(n - (gw - n * dot(gw, n)));
     N = dirFromFoot(bf, n); rough = sk.rough; alb = sk.albedo; sss = sk.sss; spec = sk.spec;
     if (HAS_BOOT && SHOE_OPEN && shoeP[bf].z.x > 0.0) {
@@ -199,10 +201,10 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     if (tc > 0.0) {
       let q = o + d * tc; let P = pose[bf];
       let gr = volGrad(bf, q, 1u); var n = normalize(gr.xyz);
-      let b = bodyLocal(P, q); let l = kneeStraight(P.knee.x, legLocal(P, q)); let w = ramp(5.0, 9.0, l.y) * ramp(12.5, 9.5, b.z);
+      let b = bodyLocal(P, q); let l = kneeStraight(kneeV(bf), legLocal(P, q)); let w = ramp(5.0, 9.0, l.y) * ramp(12.5, 9.5, b.z);
       let rp = mix(sockRest(bf, b), l, w); let sc = sockCoord(rp); let st = clothRead(bf, sc.x, sc.y);
       // 経路に沿う向きと周方向の接線
-      let axis = normalize(mix(qrot(P.bodyQ, vec3f(0.0, 0.0, 1.0)), qrot(P.legQ, kneeTurn(P.knee.x, vec3f(l.x, l.y, KZ), vec3f(0.0, -1.0, 0.0))), w));
+      let axis = normalize(mix(qrot(P.bodyQ, vec3f(0.0, 0.0, 1.0)), qrot(P.legQ, kneeTurn(kneeV(bf), vec3f(l.x, l.y, KZ), vec3f(0.0, -1.0, 0.0))), w));
       let tu = normalize(cross(n, axis)); let tv = cross(tu, n);
       let fw = ramp(17.0, 21.5, l.y); let lf = legFit(l, P.knee.x);
       let fit = vec4f(lf, l.y, w); let ts = textileSurface(bf, sc, mix(st, vec4f(0.0), fw * w), fit, vec2f(toeCap(rp), toeSeam(rp)) * (1.0 - w), max(dot(n, -d), 0.0), px / s);
