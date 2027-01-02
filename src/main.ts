@@ -32,7 +32,8 @@ async function start() {
   const store = new Store();
   const cam = engine.camera;
   const controls = new OrbitControls(cam, canvas);
-  Object.assign(controls, { target: engine.target, enableDamping: true, dampingFactor: 0.09, minDistance: 22, maxDistance: 260, rotateSpeed: 0.55, zoomSpeed: 0.7, panSpeed: 0.6, minPolarAngle: 0.06, maxPolarAngle: Math.PI - 0.25 });
+  const FAR = 260;   // カメラが離れられる距離の上限(cm)
+  Object.assign(controls, { target: engine.target, enableDamping: true, dampingFactor: 0.09, minDistance: 22, maxDistance: FAR, rotateSpeed: 0.55, zoomSpeed: 0.7, panSpeed: 0.6, minPolarAngle: 0.06, maxPolarAngle: Math.PI - 0.25 });
   let cine = -1, busy = false;
   // --- カメラの移動 ---
   let fly: { a: View; v: View; t: number; d: number } | null = null;
@@ -63,8 +64,10 @@ async function start() {
     // 脚の構図で引いた分は床の側へ広げ、脚の上端が画面の中へ入ってこないようにする
     let tall = v[7] !== undefined && v[4] > 10 ? Math.hypot(dx, dy, dz) * Math.tan((v[6] * Math.PI) / 360) * (k * (1 - mg.b / (out?.[1] ?? innerHeight)) - 1) : 0;
     // 座る姿は脚の全体が低い所に収まるので、少しだけ寄せる
-    if (isSeat(store.state.motion.mode)) tall *= 0.3;
-    return [v[3] + dx * k, v[4] + dy * k + tall * 0.7 + follow[0], v[5] + dz * k + follow[1], v[3], v[4] - tall * 0.8 + follow[0], v[5] + follow[1], v[6]];
+    const seat = isSeat(store.state.motion.mode); if (seat) tall *= 0.3;
+    // 縦長の画面では離れられる上限に届く。残りは画角を広げて、横幅に収める
+    const over = seat ? Math.max(1, (Math.hypot(dx, dy, dz) * k) / FAR) : 1, fov = (Math.atan(Math.tan((v[6] * Math.PI) / 360) * over) * 360) / Math.PI;
+    return [v[3] + dx * k, v[4] + dy * k + tall * 0.7 + follow[0], v[5] + dz * k + follow[1], v[3], v[4] - tall * 0.8 + follow[0], v[5] + follow[1], fov];
   };
   const putRaw = (v: View) => { cam.position.set(v[0], v[1], v[2]); engine.target.set(v[3], v[4], v[5]); cam.fov = v[6]; };
   const putView = (v: View) => putRaw(place(v));
