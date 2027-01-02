@@ -65,7 +65,7 @@ export const STUDIOS: Studio[] = [
     r('physics.gravity', '重力', 0, 20, 0.01, 'm/s²'), r('physics.load', '荷重', 0, 1, 0.01), r('physics.tissue', '組織の硬さ', 0, 1, 0.01), r('physics.muscle', '筋の保持力', 0, 1, 0.01), r('physics.damping', '減衰', 0, 1, 0.01), r('physics.friction', '摩擦', 0, 1.2, 0.01), r('physics.substeps', '細分刻み', 2, 12, 1, '回'),
     head('外力'), { k: 'info', id: 'grab' }, act('physicsReset', '物理をリセット'), { k: 'info', id: 'physics' } ] },
   { id: 'motion', name: 'Motion', ja: '動き', ctls: [
-    sel('motion.mode', '動作', [['stand', 'モデル立ち'], ['neutral', 'そろえて立つ'], ['tiptoe', 'つま先立ち'], ['heelRaise', 'かかと上げ'], ['ankleCircle', '足首の回転'], ['toeCurl', '足指の屈伸'], ['toeSpread', '足指の開閉'], ['walk', '歩行'], ['weightShift', '重心移動'], ['pointe', 'バレエ風'], ['manual', '手動']]),
+    sel('motion.mode', '動作', [['stand', 'モデル立ち'], ['neutral', 'そろえて立つ'], ['tiptoe', 'つま先立ち'], ['heelRaise', 'かかと上げ'], ['ankleCircle', '足首の回転'], ['toeCurl', '足指の屈伸'], ['toeSpread', '足指の開閉'], ['walk', '歩行'], ['weightShift', '重心移動'], ['pointe', 'バレエ風'], ['sit', '座る'], ['seiza', '正座'], ['hugKnees', '体育座り'], ['manual', '手動']]),
     r('motion.amount', '大きさ', 0, 1, 0.01), r('motion.speed', '動作の速さ', 0.2, 2, 0.01, '×'), r('motion.timeScale', '時間の速さ', 0.1, 1, 0.01, '×'), tog('motion.paused', '一時停止'), act('motionReset', '最初から'),
     head('手動の目標（「手動」で有効）'), r('motion.ankle', '足首の角度', -0.35, 0.9, 0.01, 'rad'), r('motion.heel', 'かかとの高さ', 0, 1, 0.01), r('motion.toeFlex', '足指の曲げ', -1, 1, 0.01), r('motion.toeSpread', '足指の開き', 0, 1, 0.01), r('motion.shift', '重心', -1, 1, 0.01) ] },
   { id: 'photo', name: 'Photo', ja: '撮影', ctls: [

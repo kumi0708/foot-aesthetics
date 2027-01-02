@@ -9,6 +9,8 @@ const VIEWS: Record<string, number[]> = {
   toesTop: [-6, 34, 27, -6, 1, 20.5, 18], ankle: [-30, 14, -16, -6, 8, 5, 24], q34: [-42, 24, 50, -4, 4.5, 11, 20],
   macro: [-9, 12, 38, -4.4, 1.3, 21.5, 14],
 };
+/** 片足の姿勢データの末尾から数えた、ひざの角度の位置(後ろに服の軸 2×4 が続く) */
+const KNEE = 12;
 const canvas = document.querySelector('canvas')!;
 const engine = new Engine(canvas);
 const merge = (a: any, b: any) => { for (const k in b) { if (b[k] && typeof b[k] === 'object' && a[k]) merge(a[k], b[k]); else a[k] = b[k]; } return a; };
@@ -132,7 +134,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     const st = merge(defaultState(), o.params ?? {}), ph = engine.physics, out: number[][] = [];
     engine.apply(st); ph.reset(); ph.time = 0;
     for (let i = 0; i < o.settle * 60; i += 4) { ph.run(st, 4); if (i % 40 === 0) await engine.device.queue.onSubmittedWorkDone(); }
-    for (let i = 0; i < o.frames; i++) { engine.frame(st, { steps: 1, moving: true }); const d = await readBuffer('pose'), n = d.length / 2; out.push([d[n - 4]!, d[n * 2 - 4]!].map((v) => (v * 180) / Math.PI)); }
+    for (let i = 0; i < o.frames; i++) { engine.frame(st, { steps: 1, moving: true }); const d = await readBuffer('pose'), n = d.length / 2; out.push([d[n - KNEE]!, d[n * 2 - KNEE]!].map((v) => (v * 180) / Math.PI)); }
     return out;
   };
   /** 着脱を1コマずつ進め、両足の姿勢・荷重・体重の配分を記録する(自動テスト用) */
@@ -144,7 +146,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     for (let i = 0; i < (o.until ?? 1200); i++) {
       if (i === o.flip) ph.donTarget = [1 - dir, 1 - dir];
       engine.frame(st, { steps: 1, moving: true }); const d = await readBuffer('pose'), n = d.length / 2, g = await ph.diagnose();
-      out.push({ don: [...ph.don], feet: [0, 1].map((f) => ({ body: [...d.slice(f * n, f * n + 8)], leg: [...d.slice(f * n + 8, f * n + 16)], knee: d[f * n + n - 4]!, load: g[f]!.loadKg })) });
+      out.push({ don: [...ph.don], feet: [0, 1].map((f) => ({ body: [...d.slice(f * n, f * n + 8)], leg: [...d.slice(f * n + 8, f * n + 16)], knee: d[f * n + n - KNEE]!, load: g[f]!.loadKg })) });
       if (!o.hold && !ph.busy(st)) break;   // hold = 着脱せず、選んだ動作のまま記録する
     }
     return out;

@@ -41,8 +41,8 @@ fn shoeGrad(f: u32, q: vec3f) -> vec3f {
 // 長いブーツの筒の面。法線と模様は、ひざと足首を伸ばした靴の座標で求め、最後に今の姿勢へ回す
 struct BootS { n: vec3f, m: ShoeSurf }
 fn bootShade(f: u32, h: vec3f, px: f32) -> BootS {
-  let S = shoeP[f]; let P = pose[f]; let l = legOf(f, h); let sl = kneeStraight(P.knee.x, l); let B = bootField(f, h, l);
-  let rq = qmul(S.lq, P.legQ); let q = qrot(rq, sl) + qrot(S.lq, P.legP.xyz) + S.lp.xyz;
+  let S = shoeP[f]; let P = pose[f]; let l = shaftOf(f, h); let st = kneeStraight(shaftKnee(f), l); let B = bootField(f, h, l); let sl = B.q;
+  let rq = qmul(S.lq, S.sq); let q = qrot(rq, sl) + qrot(S.lq, S.sp.xyz) + S.lp.xyz;
   var n: vec3f; var reg = 0.0;
   if (B.lace <= B.d + 1e-5) {
     let e = 0.03; let top = S.lp.w + S.b.y; let x = vec3f(e, 0.0, 0.0);
@@ -54,20 +54,24 @@ fn bootShade(f: u32, h: vec3f, px: f32) -> BootS {
     let c0 = bootRaw(f, sl) - textureSampleLevel(legT, lin, (sl - LEG0) / LEXT, 0.0).y;
     let ge = vec3f(extra(f, sl + D.xyy) - c0, extra(f, sl + D.yxy) - c0, extra(f, sl + D.yyx) - c0) / e;
     n = qrot(rq, normalize(legGradS(sl, 1u).xyz + ge));
-    if (l.y < BLB + 1.6) { let s = shoeLocal(S, h); if (shoeIn(s)) { n = normalize(mix(shoeGrad(f, s) * sign(B.last - 0.1375), n, ramp(BLB + 0.1, BLB + 1.5, l.y))); } }
+    if (l.y < BLB + 1.6 && S.z.x <= 0.0) { let s = shoeLocal(S, h); if (shoeIn(s)) { n = normalize(mix(shoeGrad(f, s) * sign(B.last - 0.1375), n, ramp(BLB + 0.1, BLB + 1.5, l.y))); } }
     let c = B.last - 0.1375; if (c < -0.03) { reg = 1.0; }
     n = normalize(mix(n * sign(c), vec3f(0.0, 1.0, 0.0), ramp(-0.05, 0.05, B.cut - (abs(c) - 0.075))));
   }
   bootL = sl; bootOn = true; let m = shoeSurface(f, ShoeR(reg, B.cut), q, n, px);
   // ひざ裏に寄る横じわ。曲げるほど深い
-  let lf = legFit(sl, P.knee.x).y * ramp(38.0, 42.0, sl.y); let wv = vnoised(vec3f(atan2(sl.z - KZ, sl.x) * 1.4, sl.y * 0.5, 4.0)).w;
-  var gr = m.grad; gr.y += lf * (0.10 + 0.25 * P.knee.x) * cos(sl.y * 3.3 + wv * 4.5) * ramp(-0.5, 0.4, wv + 0.2);
+  let lf = legFit(sl, shaftKnee(f)).y * ramp(38.0, 42.0, sl.y); let wv = vnoised(vec3f(atan2(sl.z - KZ, sl.x) * 1.4, sl.y * 0.5, 4.0)).w;
+  var gr = m.grad; gr.y += lf * (0.10 + 0.25 * shaftKnee(f)) * cos(sl.y * 3.3 + wv * 4.5) * ramp(-0.5, 0.4, wv + 0.2);
   n = normalize(n - (gr - n * dot(gr, n)));
-  return BootS(normalize(qrot(P.legQ, kneeTurn(P.knee.x, sl, qrot(qinv(rq), n)))), m);
+  let t = qrot(qinv(rq), n); let c = cos(B.turn); let s = sin(B.turn);   // 開いた分だけ、面の向きを戻す
+  return BootS(normalize(qrot(S.sq, kneeTurn(shaftKnee(f), st, vec3f(t.x * c - t.z * s, t.y, t.x * s + t.z * c)))), m);
 }
 fn extra(f: u32, q: vec3f) -> f32 { return bootRaw(f, q) - textureSampleLevel(legT, lin, (q - LEG0) / LEXT, 0.0).y; }
 // 脚について動く革の、前フレームの位置
-fn bootPrev(f: u32, h: vec3f) -> vec3f { let l = kneeStraight(pose[f].knee.x, legOf(f, h)); return qrot(posePrev[f].legQ, kneeBent(posePrev[f].knee.x, l)) + posePrev[f].legP.xyz; }
+fn bootPrev(f: u32, h: vec3f) -> vec3f {
+  var l = kneeStraight(shaftKnee(f), shaftOf(f, h)); let Q = shoePrev[f]; if (SHOE_OPEN && shoeP[f].z.x > 0.0) { l = enroll(Q.z, unroll(shoeP[f].z, shoeP[f].b.w, l).p); }
+  return qrot(Q.sq, kneeBent(posePrev[f].knee.x * (1.0 - Q.z.z), l)) + Q.sp.xyz;
+}
 
 fn prevPos(f: u32, p: vec3f, si: SkinInfo) -> vec3f {
   // 同じ静止点が前フレームでどこにあったかを一次近似で求める
@@ -118,7 +122,11 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     let gw = select(qrot(P.bodyQ, gb), qrot(P.legQ, kneeTurn(P.knee.x, si.l, gb)), si.legW > 0.5);
     n = normalize(n - (gw - n * dot(gw, n)));
     N = dirFromFoot(bf, n); rough = sk.rough; alb = sk.albedo; sss = sk.sss; spec = sk.spec;
-    if (HAS_BOOT && shoeP[bf].b.y > BLB && si.l.y > BLB) {
+    if (HAS_BOOT && SHOE_OPEN && shoeP[bf].z.x > 0.0) {
+      // 開いた筒の奥ほど暗い。縁から深さに応じてなだらかに落とす
+      let B = bootField(bf, q, shaftOf(bf, q)); let k = 1.0 - 0.72 * ramp(0.8, -6.0, max(B.cut, B.zip)) * ramp(1.5, 0.0, B.last);
+      if (look.shoeA[bf].w != 4.0) { alb *= k; spec *= k; sss *= k; }
+    } else if (HAS_BOOT && shoeP[bf].b.y > BLB && si.l.y > BLB) {
       // 履き口の奥は暗く、すぐ上の肌にも革の影が落ちる
       let c = bootCut(bf, si.l); let k = select(1.0 - 0.88 * ramp(-0.05, -0.9, c), 1.0 - 0.35 * exp(-max(c, 0.0) / 0.30), c > -0.05);
       if (look.shoeA[bf].w != 4.0) { alb *= k; spec *= k; sss *= k; }
@@ -143,7 +151,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
   else if (HAS_SHOE && id == 4u) {
     let s = frame.footS[bf].x; let S = shoeP[bf]; let q = shoeLocal(S, toFoot(bf, p));
     var n = normalize(shoeGrad(bf, q)); let r = shoeRegion(bf, q, n);
-    var wl = 0.0; if (HAS_BOOT && S.b.z > 0.0) { wl = S.b.x * ramp(5.5, 12.0, q.y - S.lp.w); bootL = qrot(qinv(qmul(S.lq, pose[bf].legQ)), q - qrot(S.lq, pose[bf].legP.xyz) - S.lp.xyz); bootOn = true; }
+    var wl = 0.0; if (HAS_BOOT && S.b.z > 0.0) { wl = S.b.x * ramp(5.5, 12.0, q.y - S.lp.w); bootL = qrot(qinv(qmul(S.lq, S.sq)), q - qrot(S.lq, S.sp.xyz) - S.lp.xyz); bootOn = true; }
     let m = shoeSurface(bf, r, q, n, px / s);
     n = normalize(n - (m.grad - n * dot(m.grad, n)));
     // 前足部の屈曲ぶん、写像の微分で法線を戻す
@@ -169,6 +177,19 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
       alb = metalF0(mk); metal = 1.0; rough = select(0.15, 0.19, mk == 4u);
       // 使用による細かな擦り傷
       let g = furrow(q * 24.0).xyz * 24.0 * 0.00022 * ramp(0.03, 0.006, px); let nn = normalize(n - (g - n * dot(g, n))); N = dirFromFoot(bf, nn);
+    }
+  }
+  if (HAS_SEAT && id == 7u) {
+    N = seatN(part, p); alb = seatAlb(part);
+    if (part == 0u) { rough = 0.62; spec = 0.6; let g = vnoised(p * 7.0).xyz * 0.012 * ramp(0.12, 0.03, px); N = normalize(N - (g - N * dot(g, N))); pp.z -= frame.footS[1].w; }
+    else {
+      // 目の細かい織り。斜めから見ると縁が明るくなる
+      let g = vnoised(p * 14.0).xyz * 0.04 * ramp(0.10, 0.03, px); N = normalize(N - (g - N * dot(g, N)));
+      rough = 0.72; spec = 0.55; alb += vec3f(0.085, 0.080, 0.092) * pow(1.0 - sat(dot(N, -ray.d)), 2.5);
+      let L = lapD(p); if (L.d < -0.1 && L.trunk > 0.3) { alb *= 0.3; spec = 0.1; }
+      var w = vec2f(1e-4); var mvv = vec3f(0.0);
+      for (var f = 0u; f < 2u; f++) { let A = pose[f].lap[0].xyz; let e = pose[f].lap[1].xyz - A; let h = sat(dot(p - A, e) / dot(e, e)); let k = 1.0 / (0.5 + distance(p, A + e * h)); w.x += k; mvv += k * mix(posePrev[f].lap[0].xyz - A, posePrev[f].lap[1].xyz - pose[f].lap[1].xyz, h); }
+      pp = p + mvv / w.x;
     }
   }
   let best0 = best;

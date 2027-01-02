@@ -156,6 +156,12 @@ fn goalFor(f: u32) -> Goal {
     let m = mix(tilt * 0.95, -0.26 * a, seg(ext, 0.35, 1.0)); g.leg.z = 8.5 * ext * a; g.leg.x = 0.8 * ext * a; g.inv = -0.05 * ext * a;
     g.lift = toeClear(tilt, m) * 0.97 + 0.5 * ext * a; g.load = 1.0 - seg(c, 0.5, 1.5) + seg(c, 5.3, 6.4);
     for (var i = 0; i < 5; i++) { g.mtp[i] = m - tilt * 0.92; g.pip[i] = -0.10 * ext * a; }
+  } else if (mode >= 11u) {
+    // 座る・正座・体育座り。母趾球を中心に足底を傾けた時の足首の位置を、立っている時からのずれとして渡す
+    let A = mo.seatA[f]; let C = mo.seatB[f]; let sh = mo.shoe[f]; let flat = select(0.0, asin(sat(sh.x / 13.4)), sh.w > 0.5) * sh.z;
+    let b = walkBall(flat); let base = walkFlat(flat); let at = b + rot2(base - b, A.z) + A.yx;
+    g.piv = 0.0; g.lift = at.x - base.x; g.leg = vec3f(C.z, 0.0, at.y - base.y); g.pitch = A.w; g.ankle = A.z - A.w; g.roll = C.w; g.inv = C.w; g.load = C.y;
+    for (var i = 0; i < 5; i++) { g.mtp[i] = C.x; }
   } else if (mode == 9u) {   // 10 は両足をそろえて立つ
     g.ankle = mo.man.x + mo.man.w * 0.95; g.spread = mo.man.z; g.leg.x = mo.man2.x * 1.5 * mir;
     g.load = 1.0 + 0.7 * mo.man2.x * mir;
@@ -196,6 +202,7 @@ fn blendGoal(f: u32, raw: Goal, keep: bool) -> Goal {
 // 通過点は、足と靴の重なりが最も小さくなる抜き方を総当たりで探して決めた。
 // 踵を抜きながら斜面に沿って引き、趾が履き口まで来たら引き上げ、踵の革を越えて後ろへ降ろす
 const NWAY = 11u;
+const WKA = -4.0; const WKB = 0.0; const WKC = 0.0; const WKD = 0.5;
 const WHIGH = array<vec4f, 11>(vec4f(0.0), vec4f(9.0, 0.0, 1.4, -1.2), vec4f(18.0, 10.0, 3.1, -2.6), vec4f(25.0, 26.0, 5.8, -4.1), vec4f(26.0, 20.0, 9.6, -5.2), vec4f(25.0, 16.0, 14.0, -7.4), vec4f(26.0, 15.0, 17.2, -11.8), vec4f(24.0, 14.0, 17.4, -19.0), vec4f(12.0, 8.0, 12.0, -26.5), vec4f(2.0, 2.0, 4.0, -31.5), vec4f(0.0, 0.0, 0.0, -33.0));
 const WLOW = array<vec4f, 11>(vec4f(0.0), vec4f(12.0, 0.0, 0.5, -1.3), vec4f(22.0, 2.0, 1.6, -3.6), vec4f(26.0, 6.0, 2.8, -6.6), vec4f(27.0, 8.0, 4.2, -10.0), vec4f(27.0, 8.0, 5.8, -13.5), vec4f(26.0, 8.0, 6.6, -17.5), vec4f(20.0, 6.0, 6.4, -22.0), vec4f(10.0, 3.0, 4.4, -27.0), vec4f(2.0, 0.0, 1.5, -31.5), vec4f(0.0, 0.0, 0.0, -33.0));
 const WFLAT = array<vec4f, 11>(vec4f(0.0), vec4f(6.0, 0.0, 0.5, -1.6), vec4f(6.0, 0.0, 1.2, -4.0), vec4f(3.0, 0.0, 2.1, -6.5), vec4f(2.0, 0.0, 2.8, -9.5), vec4f(4.0, 0.0, 3.0, -13.0), vec4f(6.0, 0.0, 3.4, -17.0), vec4f(6.0, 0.0, 3.6, -21.5), vec4f(4.0, 0.0, 3.0, -26.5), vec4f(1.0, 0.0, 1.2, -31.0), vec4f(0.0, 0.0, 0.0, -33.0));
@@ -208,7 +215,12 @@ fn wayKey(f: u32, i0: i32) -> vec4f {
   let i = u32(clamp(i0, 0, i32(NWAY) - 1)); let B = look.shoeB[f];
   if (B.x == 10.0) { return WFLAT[i]; }
   let up = ramp(2.0, 6.0, f32(i)) * ramp(10.0, 7.0, f32(i));
-  if (isBoot(B.x)) { return mix(WBOOT[i], WBOOTLOW[i], clamp((9.0 - B.y) / 5.0, 0.0, 1.4)); }
+  if (isBoot(B.x)) {
+    var b = mix(WBOOT[i], WBOOTLOW[i], clamp((9.0 - B.y) / 5.0, 0.0, 1.4));
+    // 長いブーツは後ろが開いているので、筒の前の面から離しながら後ろへ抜く
+    if (look.shoeD[f].x > 1.0) { let m = ramp(1.0, 4.5, f32(i)) * ramp(9.5, 7.0, f32(i)); b += m * vec4f(WKB, WKC, WKD, WKA); }
+    return b;
+  }
   var k = mix(mix(WLOW[i], WHIGH[i], min(B.y / 9.0, 1.0)), WSTEEP[i], sat((B.y - 9.0) / 3.0));
   k.z += up * select(select(0.0, 3.8, B.x == 6.0), 3.0, shoeRing(B, look.shoeC[f].z));
   if (B.x == 6.0) { k.w -= 1.3 * up; k.y += 8.0 * up; }   // 舌革を避ける
@@ -285,7 +297,7 @@ fn main(@builtin(workgroup_id) wid: vec3u, @builtin(local_invocation_index) k: u
   // 靴を履いている間は、中底の傾斜に合わせて足関節の目標を底屈側へずらす
   let heelA = select(0.0, asin(sat(sh.x / 13.4)), sh.w > 0.5 && sh.z > 0.001);
   // 歩行の足関節は、靴の傾斜を足すだけで床と合う
-  g.ankle = mix(max(g.ankle, g.ankle * 0.45 + heelA * step(0.5, sh.w)), g.ankle + heelA, mo.gait);
+  g.ankle = mix(max(g.ankle, g.ankle * 0.45 + heelA * step(0.5, sh.w)), g.ankle + heelA, max(mo.gait, mo.seatC.w));
   if (sh.w > 0.5 && sh.z > 0.9) {
     // 趾は底より下へは曲げられず、甲革や鼻緒に押さえられた靴では反りと曲げも小さくなる
     let k = mix(select(1.0, 0.35, sh.w > 1.5), 1.0, mo.gait);
@@ -502,6 +514,7 @@ fn finish(f: u32, nj: u32, nc: u32, ankle: f32) {
   diag[o + 6u].x = B[0].p.z;
 }
 
+fn legAt(P: FootPose, l: vec3f) -> vec3f { return P.legP.xyz + qrot(P.legQ, l); }
 fn relPitch(a: u32, b: u32) -> vec2f {
   // 相対回転を (上向きピッチ, ヨー) に分ける
   let q = qmul(qinv(B[a].q), B[b].q);
@@ -533,4 +546,12 @@ fn extract(f: u32, t: vec4f) {
   let c = vec3f(anchor.x, max(low, 0.0), anchor.z);
   let st = VOX * 4.0;
   pose[f].vol = vec4f(vec3f(-6.4, -0.6, -2.2) + round(c / st) * st, hipBack);
+  pose[f].knee = vec4f(pose[f].knee.x, mo.seatC[f], mo.seatC.z, mo.seatC.w);
+  if (mo.seatC.w > 0.0) {
+    // 座る動作では足が裏返ることもあるので、足と足首を囲む箱の中央に置く
+    let P = pose[f]; let e = P.bodyP.xyz + qrot(P.bodyQ, vec3f(0.0, 2.5, 0.0)); var lo = min(e, legAt(P, vec3f(0.0, 15.0, 5.0))); var hi = max(e, legAt(P, vec3f(0.0, 15.0, 5.0)));
+    for (var i = 0u; i < 5u; i++) { lo = min(lo, B[22u + i].p.xyz); hi = max(hi, B[22u + i].p.xyz); }
+    let m = 0.5 * (lo + hi) - 0.5 * vec3f(f32(CNX), f32(CNY), f32(CNZ)) * st;
+    pose[f].vol = vec4f(round(vec3f(0.5 * (lo.x + hi.x) - 6.4, m.yz) / st) * st, hipBack);
+  }
 }

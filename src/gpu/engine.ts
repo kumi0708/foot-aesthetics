@@ -11,6 +11,7 @@ import nailSrc from '../shaders/nail.wgsl?raw';
 import nailMatSrc from '../shaders/nailmat.wgsl?raw';
 import floorSrc from '../shaders/floor.wgsl?raw';
 import propsSrc from '../shaders/props.wgsl?raw';
+import seatSrc from '../shaders/seat.wgsl?raw';
 import cameraSrc from '../shaders/camera.wgsl?raw';
 import visibleSrc from '../shaders/visible.wgsl?raw';
 import gbufferSrc from '../shaders/gbuffer.wgsl?raw';
@@ -69,10 +70,10 @@ export const FrameLayout = new StructLayout('Frame', {
   foot: ['vec4f', 2], footS: ['vec4f', 2], strip: 'vec4f', // strip.x = 照明の計算を始める行
 });
 export const ShapeLayout = new StructLayout('Shape', { tendon: 'vec4f', nail: ['vec4f', 5], nailH: ['vec4f', 5], toeRest: ['vec4f', 5], toeLen: ['vec4f', 2], legBox: ['vec4f', 2], leg: 'vec4f' });
-export const POSE_FLOATS = 104;
+export const POSE_FLOATS = 112;
 const SHOE_DIM = [112, 256, 288] as const;
 /** 靴1足ぶんの状態(ShoePose)の大きさ */
-export const SHOE_FLOATS = 28;
+export const SHOE_FLOATS = 40;
 const SHOE_SLICES = 72;
 
 /** 物理演算の開始姿勢。以後は GPU 側の剛体から毎ステップ書き換えられる。 */
@@ -132,7 +133,7 @@ export class Engine {
   private jewelKey = '';
   private dirty = true;
   private travel = 0;
-  private toeOut = 1;
+  private toeOut = 1; private stoolZ = 0;
   private coarseShape = false;
   rw = 1; rh = 1;
   constructor(readonly canvas: HTMLCanvasElement) {}
@@ -142,20 +143,31 @@ export class Engine {
   private variants = new Map<string, Kernel | null>();
   /**
    * 使わない機能の分岐を定数で落とした専用シェーダーを作る。
-   * bit0 = 靴, bit1 = ジュエリー, bit2 = 可視判定と材質ではタイツ / 照明では全光源を毎回評価, bit3 = 着脱中の靴の変形, bit4 = 長いブーツの筒
+   * bit0 = 靴, bit1 = ジュエリー, bit2 = 可視判定と材質ではタイツ / 照明では全光源を毎回評価, bit3 = 着脱中の靴の変形, bit4 = 長いブーツの筒, bit5 = 服と腰かけ
    */
   private async variant(name: Heavy, bits: number) {
     const key = name + bits;
     if (this.variants.has(key)) return;
     this.variants.set(key, null);
-    const flags = `const HAS_SHOE = ${!!(bits & 1)}; const HAS_JEWEL = ${!!(bits & 2)}; const HAS_TEX = ${!!(bits & 4)}; const FAST = ${name.endsWith('direct') && !(bits & 4)}; const SHOE_OPEN = ${!!(bits & 8)}; const HAS_BOOT = ${!!(bits & 16)};\n`;
+    const flags = `const HAS_SHOE = ${!!(bits & 1)}; const HAS_JEWEL = ${!!(bits & 2)}; const HAS_TEX = ${!!(bits & 4)}; const FAST = ${name.endsWith('direct') && !(bits & 4)}; const SHOE_OPEN = ${!!(bits & 8)}; const HAS_BOOT = ${!!(bits & 16)}; const HAS_SEAT = ${!!(bits & 32)};\n`;
     this.variants.set(key, await this.lib.compute(key, [flags, ...this.sources[name]], ['main']));
   }
   /** この設定の着脱に使うシェーダーを用意して待つ(撮影・検証用) */
-  async warm(s: State) { if (this.plain) return; const b = this.feature(s); for (const n of ['visible', 'gbuffer', 'direct', 'indirect'] as const) for (const o of b & 1 ? [0, 8] : [0]) for (const l of n.endsWith('direct') ? [b & 19, (b & 19) | 4] : [b & 23]) void this.variant(n, l | o); await this.idle(); }
+  async warm(s: State) { if (this.plain) return; const b = this.feature(s); for (const n of ['visible', 'gbuffer', 'direct', 'indirect'] as const) for (const o of b & 1 ? [0, 8] : [0]) for (const l of n.endsWith('direct') ? [b & 51, (b & 51) | 4] : [b & 55]) void this.variant(n, l | o); await this.idle(); }
+  /** スカートの現れる度合い(0..1)。脚の切れ口が画面に入る間だけ着せる */
+  private worn = -1; private want = false;
+  get dressing() { return this.worn >= 0 && this.worn !== (this.want ? 1 : 0); }
+  /** 切れ口の輪のどこかが画面の枠に入るか。境目で点滅しないよう、消す時は枠を少し広く取る */
+  private cutSeen(s: State, m: number[]) {
+    const e = this.want ? 1.02 : 0.99;
+    return this.physics.cuts(s).some((ring, f) => { const [x0, z0, yaw, flip, k] = this.footFrame[f]! as number[], c = Math.cos(yaw!), n = Math.sin(yaw!);
+      return ring.some(([a, y, b]) => { const u = a * flip! * k!, v = b * k!, X = x0! + u * c + v * n, Y = y * k!, Z = z0! - u * n + v * c, w = m[3]! * X + m[7]! * Y + m[11]! * Z + m[15]!;
+        return w > 0.1 && Math.abs(m[0]! * X + m[4]! * Y + m[8]! * Z + m[12]!) < w * e && Math.abs(m[1]! * X + m[5]! * Y + m[9]! * Z + m[13]!) < w * e; }); });
+  }
+  private dress() { const x = Math.max(0, this.worn); return x * x * (3 - 2 * x); }
   private feature(s: State) {
     const open = s.shoe.some((x, i) => x.type !== 'none' && this.physics.don[i as 0 | 1] < 1);
-    return (s.shoe.some((x) => x.type !== 'none') ? 1 : 0) | (s.anklet.some((x) => x.type !== 'none') || s.toeRing.some((x) => x.on) ? 2 : 0) | (s.textile.some((x) => x.type !== 'none') ? 4 : 0) | (open ? 8 : 0) | (s.shoe.some((x) => bootTop(x) > 0) ? 16 : 0);
+    return (s.shoe.some((x) => x.type !== 'none') ? 1 : 0) | (s.anklet.some((x) => x.type !== 'none') || s.toeRing.some((x) => x.on) ? 2 : 0) | (s.textile.some((x) => x.type !== 'none') ? 4 : 0) | (open ? 8 : 0) | (s.shoe.some((x) => bootTop(x) > 0) ? 16 : 0) | (this.physics.seat.kind || this.worn > 0 || this.want ? 32 : 0);
   }
   /** 作成中の専用シェーダーが揃うまで待つ(計測用) */
   async idle() { while ([...this.variants.values()].includes(null)) await new Promise((r) => setTimeout(r, 20)); }
@@ -165,14 +177,14 @@ export class Engine {
    */
   readonly plain = navigator.vendor.startsWith('Apple') || new URLSearchParams(location.search).has('plain');
   private choose(name: Heavy, bits: number): Kernel {
-    if (this.plain) return this.variants.get(name + (name.endsWith('direct') ? 27 : 31))!;
+    if (this.plain) return this.variants.get(name + (name.endsWith('direct') ? 59 : 63))!;
     const k = this.variants.get(name + bits);
     // 履いている間に着脱用も作っておき、脱ぎ始めに間に合わせる
     if (k && (bits & 1)) void this.variant(name, bits | 8);
     if (k) return k;
     void this.variant(name, bits);
-    if (bits & 8) return this.choose(name, bits & 23);
-    return this.variants.get(name + (name.endsWith('direct') ? (bits & 4) | 19 : 23))!;
+    if (bits & 8) return this.choose(name, bits & 55);
+    return this.variants.get(name + (name.endsWith('direct') ? (bits & 4) | 51 : 55))!;
   }
 
   /** onProgress は 0〜1。まとめて準備するブラウザーでは呼ばない */
@@ -195,7 +207,7 @@ export class Engine {
     this.ctx = this.canvas.getContext('webgpu')!;
     this.ctx.configure({ device: d, format: fmt, alphaMode: 'opaque' });
     this.timer = new GpuTimer(d);
-    const consts = `const CNX = ${VOL.cnx}u; const CNY = ${VOL.cny}u; const CNZ = ${VOL.cnz}u; const VOX = ${VOL.vox};\n// ジュエリーのバッファ配置\nconst LVOX = vec3f(0.25, 0.42, 0.25); const LDIM = vec3u(${LEG.join('u, ')}u); const LEXT = vec3f(LDIM) * LVOX; const LEG0 = vec3f(-12.5, 12.5, -5.8);\nconst LCUT = 13.5; const LTOP = 71.5; const LEGCLOTH = 0.03;\nconst JN = 64u; const JS = 72u; const JRING = 432u;\n`;
+    const consts = `const CNX = ${VOL.cnx}u; const CNY = ${VOL.cny}u; const CNZ = ${VOL.cnz}u; const VOX = ${VOL.vox};\n// ジュエリーのバッファ配置\nconst LVOX = vec3f(0.25, 0.42, 0.25); const LDIM = vec3u(${LEG.join('u, ')}u); const LEXT = vec3f(LDIM) * LVOX; const LEG0 = vec3f(-12.5, 12.5, -5.8);\nconst LCUT = 13.5; const LTOP = 71.5; const LAPHEM = 64.0; const LEGCLOTH = 0.03;\nconst JN = 64u; const JS = 72u; const JRING = 432u;\n`;
     const heavy = [common, consts, FrameLayout.wgsl, ShapeLayout.wgsl, LookLayout.wgsl, softSampleSrc, footSrc, shoeSampleSrc, shoeGeoSrc]; const head = ['const SHOE_OPEN = true;\n', ...heavy], worn = ['const SHOE_OPEN = false;\n', ...heavy];
     // 靴の木型は、履いて落ち着いた時点の姿勢から取る
     const lastHead = worn.map((x) => (x === footSrc ? x.replaceAll('pose[', 'poseShoe[') : x));
@@ -204,10 +216,10 @@ export class Engine {
     const step = (n: string) => { spent += COST.find(([r]) => r.test(n))![1]; onProgress?.(Math.min(spent / 74, 1)); };
     const lib = new ShaderLib(d, { VOLFMT: volFmt }, this.plain ? step : undefined);
     this.sources = {
-      visible: [...heavy, spaceSrc, sceneSrc, nailSrc, shoeFieldSrc, bootSrc, propsSrc, jewelSampleSrc, cameraSrc, visibleSrc],
-      gbuffer: [...heavy, spaceSrc, sceneSrc, clothSampleSrc, textileSrc, skinSrc, nailSrc, nailMatSrc, floorSrc, shoeMatSrc, shoeFieldSrc, bootSrc, propsSrc, jewelSampleSrc, cameraSrc, gbufferSrc],
-      direct: [...heavy, spaceSrc, sceneSrc, skinSrc, floorSrc, shoeFieldSrc, bootSrc, propsSrc, jewelSampleSrc, gemSrc, lightSrc, directSrc],
-      indirect: [...heavy, spaceSrc, sceneSrc, skinSrc, floorSrc, shoeFieldSrc, bootSrc, propsSrc, jewelSampleSrc, gemSrc, lightSrc, indirectSrc],
+      visible: [...heavy, spaceSrc, sceneSrc, nailSrc, shoeFieldSrc, bootSrc, propsSrc, seatSrc, jewelSampleSrc, cameraSrc, visibleSrc],
+      gbuffer: [...heavy, spaceSrc, sceneSrc, clothSampleSrc, textileSrc, skinSrc, nailSrc, nailMatSrc, floorSrc, shoeMatSrc, shoeFieldSrc, bootSrc, propsSrc, seatSrc, jewelSampleSrc, cameraSrc, gbufferSrc],
+      direct: [...heavy, spaceSrc, sceneSrc, skinSrc, floorSrc, shoeFieldSrc, bootSrc, propsSrc, seatSrc, jewelSampleSrc, gemSrc, lightSrc, directSrc],
+      indirect: [...heavy, spaceSrc, sceneSrc, skinSrc, floorSrc, shoeFieldSrc, bootSrc, propsSrc, seatSrc, jewelSampleSrc, gemSrc, lightSrc, indirectSrc],
     };
     this.lib = lib; const o = this.plain ? 8 : 0;
     const [bakeOpen, bakefineOpen, bake, bakefine, finalize, , , , , , , temporal, atrous, sss, composite, bloom, dof, taau, shoebake, shoeblur, shoecoarse, shoerelax, post] = await Promise.all([
@@ -215,9 +227,9 @@ export class Engine {
       lib.compute('bakefine', [...head, clothSampleSrc, shoeFieldSrc, bakeEvalSrc, spaceSrc, bakeFineSrc], ['fine', 'fineFast']),
       this.plain ? null : lib.compute('bake', [...worn, clothSampleSrc, shoeFieldSrc, bakeEvalSrc, bakeSrc], ['coarse', 'prep']),
       this.plain ? null : lib.compute('bakefine', [...worn, clothSampleSrc, shoeFieldSrc, bakeEvalSrc, spaceSrc, bakeFineSrc], ['fine', 'fineFast']),
-      lib.compute('finalize', [...head, poseSrc, finalizeSrc], ['main']),
-      this.variant('visible', 23 | o), this.variant('gbuffer', 23 | o), // 全機能入り。個別の構成ができるまでの代用にも使う
-      this.plain ? null : this.variant('direct', 23), this.variant('direct', 19 | o), this.plain ? null : this.variant('indirect', 23), this.variant('indirect', 19 | o),
+      lib.compute('finalize', [...head, poseSrc, spaceSrc, finalizeSrc], ['main']),
+      this.variant('visible', 55 | o), this.variant('gbuffer', 55 | o), // 全機能入り。個別の構成ができるまでの代用にも使う
+      this.plain ? null : this.variant('direct', 55), this.variant('direct', 51 | o), this.plain ? null : this.variant('indirect', 55), this.variant('indirect', 51 | o),
       lib.compute('temporal', [common, FrameLayout.wgsl, temporalSrc], ['main']),
       lib.compute('atrous', [common, FrameLayout.wgsl, atrousSrc], ['main']),
       lib.compute('sss', [common, FrameLayout.wgsl, sssSrc], ['main']),
@@ -243,7 +255,7 @@ export class Engine {
       skel: mk(SKEL_VEC4 * 16, S), bodies: mk(66 * 64, S), diag: mk(256, S),
       soft0: mk(SOFT_NODES * 16, S), soft1: mk(SOFT_NODES * 16, S), softV: mk(SOFT_NODES * 16, S), softT: mk(SOFT_NODES * 16, S), disp: mk(SOFT_NODES * 16, S),
       cloth0: mk(CLOTH_NODES * 16, S), cloth1: mk(CLOTH_NODES * 16, S), restC: mk(CLOTH_NODES * 16, S), cloth: mk(CLOTH_NODES * 16, S), clothK: mk(CLOTH_NODES * 32, S),
-      poseShoe: mk(POSE_FLOATS * 8, S), shoeP: mk(SHOE_FLOATS * 8, S), shoePrev: mk(SHOE_FLOATS * 8, S), shoeV: mk(64, S), jewel: mk(442 * 16, S), jv: mk(390 * 16, S), jc: mk(390 * 16, S), rl0: mk(16, U), rl1: mk(16, U), rl2: mk(16, U), rl3: mk(16, U), sl0: mk(16, U), sl1: mk(16, U), sl2: mk(16, U), sl3: mk(16, U),
+      poseShoe: mk(POSE_FLOATS * 8, S), shoeP: mk(SHOE_FLOATS * 8, S), shoePrev: mk(SHOE_FLOATS * 8, S), shoeV: mk(96, S), jewel: mk(442 * 16, S), jv: mk(390 * 16, S), jc: mk(390 * 16, S), rl0: mk(16, U), rl1: mk(16, U), rl2: mk(16, U), rl3: mk(16, U), sl0: mk(16, U), sl1: mk(16, U), sl2: mk(16, U), sl3: mk(16, U),
       ap0: mk(16, U), ap1: mk(16, U), ap2: mk(16, U), apS: mk(16, U), bp0: mk(16, U), bp1: mk(16, U),
     };
     [1, 2, 4].forEach((v, i) => d.queue.writeBuffer(this.buf[`ap${i}`]!, 0, new Float32Array([v, 2, 0, 0])));
@@ -341,6 +353,9 @@ export class Engine {
     if (s.shoe.every((x) => x.type === 'none')) { this.physics.run(s, 1); return; }
     const calm: State = { ...s, motion: { ...s.motion, mode: 'neutral', timeScale: 1, paused: false } };
     const don = this.physics.don; const t = this.physics.time;
+    // 座っている間は、木型を取る前の骨の状態を残しておき、後で同じ姿勢へ戻す
+    const seat = { ...this.physics.seat }, keep = seat.kind ? this.device.createBuffer({ size: this.buf.bodies!.size, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST }) : null;
+    if (keep) { const c = this.device.createCommandEncoder(); c.copyBufferToBuffer(this.buf.bodies!, 0, keep, 0, keep.size); this.device.queue.submit([c.finish()]); }
     this.physics.don = [1, 1]; this.physics.reset(); this.physics.fitting = true;
     for (let i = 0; i < 9; i++) this.physics.run(calm, 4);
     const enc = this.device.createCommandEncoder();
@@ -370,6 +385,7 @@ export class Engine {
     });
     this.device.queue.submit([enc.finish()]); raw.destroy(); far.destroy();
     this.physics.fitting = false; this.physics.don = don; this.physics.time = t;
+    if (keep) { const c = this.device.createCommandEncoder(); c.copyBufferToBuffer(keep, 0, this.buf.bodies!, 0, keep.size); this.device.queue.submit([c.finish()]); keep.destroy(); this.physics.seat = seat; this.settle(s, 1); return; }
     this.physics.run(calm, 1);
   }
   resize(w: number, h: number, scale = this.scale) {
@@ -427,7 +443,10 @@ export class Engine {
     const vp = cam.projectionMatrix.clone().multiply(cam.matrixWorldInverse);
     const ck = vp.elements.map((v) => v.toFixed(6)).join();
     const camMoved = ck !== this.camKey;
-    if (camMoved || opt.moving || opt.steps || this.dirty) { this.stillFrames = 0; this.camKey = ck; }
+    // 動いている間はなめらかに着せ替え、静止画では着せ終えた姿にそろえる
+    const placed = this.footFrame.length > 0; this.want = placed && this.cutSeen(s, vp.elements); const goal = this.want ? 1 : 0, was = this.worn;
+    this.worn = !placed ? -1 : was < 0 || !(opt.moving || opt.steps) ? goal : was + Math.max(-1 / 16, Math.min(1 / 16, goal - was));
+    if (camMoved || this.worn !== was || opt.moving || opt.steps || this.dirty) { this.stillFrames = 0; this.camKey = ck; }
     const converge = this.stillFrames > 28;
     if (!converge) this.accum = 0;
     else if (this.accum >= (opt.maxAccum ?? 600)) return false;
@@ -452,12 +471,13 @@ export class Engine {
     f.set('lens', [lens, focus, converge ? 1 : 0, dz]);
     const st = { ...s.stance, gap: s.stance.gap + legRoom(s.anatomy) }, sc = this.shape.scale;
     // 歩くときは足先を進行方向へ揃える。切り替えで向きが飛ばないよう、少しずつ寄せる
-    this.toeOut += ((s.motion.mode === 'walk' ? 0 : 1) - this.toeOut) * (opt.steps || opt.moving ? 1 - Math.exp(-(opt.steps ?? 0) / 14) : 1);
+    this.toeOut += ((s.motion.mode === 'walk' ? 0 : this.physics.seat.kind ? 0.2 : 1) - this.toeOut) * (opt.steps || opt.moving ? 1 - Math.exp(-(opt.steps ?? 0) / (this.physics.seat.kind ? 26 : 14)) : 1);
     const yaw = (st.yaw * Math.PI * this.toeOut) / 180;
 
     f.set('foot', [-st.gap / 2, st.stagger, -yaw, 1], 0); f.set('foot', [st.gap / 2, -st.stagger, yaw, -1], 1);
     this.footFrame = [[-st.gap / 2, st.stagger, -yaw, 1, sc], [st.gap / 2, -st.stagger, yaw, -1, sc * (1 + s.anatomy.asymmetry * 0.02)]];
-    f.set('footS', [sc, 0, 0, 0], 0); f.set('footS', [sc * (1 + s.anatomy.asymmetry * 0.02), 0, 0, 0], 1);
+    f.set('footS', [sc, 0, 0, 0], 0);
+    const P = this.physics.stool(), stool = P.z * sc; f.set('strip', [0, stool, P.on ? 1 : 0, this.dress()]); f.set('footS', [sc * (1 + s.anatomy.asymmetry * 0.02), 0, 0, stool - this.stoolZ], 1); this.stoolZ = stool;
     d.queue.writeBuffer(this.buf.frame!, 0, f.data);
 
     let enc = d.createCommandEncoder();
@@ -492,7 +512,7 @@ export class Engine {
     }
     const gA = V[`gA${cur}`]!, gN = V[`gN${cur}`]!, gAp = V[`gA${prv}`]!, gNp = V[`gN${prv}`]!;
     const G = { gA, gN, gC: V.gC!, gM: V.gM!, gK: V.gK! };
-    const vb = this.feature(s), feat = vb & 27;
+    const vb = this.feature(s), feat = vb & 59;
     run('visible', this.choose('visible', vb), 'main', { ...B, ...vols, visOut: V.vis! }, gx, gy);
     const lit = feat | (opt.moving || opt.steps ? 0 : 4);
     run('gbuffer', this.choose('gbuffer', vb), 'main', { ...B, ...vols, ...G, visT: V.vis! }, gx, gy);

@@ -80,7 +80,7 @@ fn envSpark(o: vec3f, d: vec3f) -> vec3f {
 // 動作中の影・間接光用。表面のごく近くだけ細かい場を読み、離れたら粗い場だけで進む
 fn marchLite(f: u32, o: vec3f, d: vec3f, tmax: f32, near: f32, steps: i32) -> f32 {
   let lq = legOf(f, o); let ld = qrot(qinv(pose[f].legQ), d); let leg = marchLeg(f, lq, ld, 0.0, tmax, 0u, 16, 1e3);
-  let lo = pose[f].vol.xyz; let bx = belowCut(lq, ld, boxHit(o, d, lo + 0.25, lo + VEXT - 0.25));
+  let lo = pose[f].vol.xyz; let bx = belowCut(f, lq, ld, boxHit(o, d, lo + 0.25, lo + VEXT - 0.25));
   var t = max(bx.x, 0.0); let te = min(select(tmax, leg, leg > 0.0), bx.y); if (t >= te) { return leg; }
   for (var i = 0; i < steps; i++) {
     let p = o + d * t; var h: f32;
@@ -94,7 +94,7 @@ fn marchLite(f: u32, o: vec3f, d: vec3f, tmax: f32, near: f32, steps: i32) -> f3
 fn hitN(f: u32, p: vec3f) -> vec3f {
   if (!FAST) { return normalize(volGrad(f, p, 0u).xyz); }
   let l = legOf(f, p);
-  if (l.y > LCUT) { let a = vec3f(0.2, -0.2, -0.2); let b = vec3f(-0.2, -0.2, 0.2); let c = vec3f(-0.2, 0.2, -0.2); let d = vec3f(0.2); return normalize(qrot(pose[f].legQ, a * legD(f, l + a).x + b * legD(f, l + b).x + c * legD(f, l + c).x + d * legD(f, l + d).x)); }
+  if (onLeg(f, p, l)) { let a = vec3f(0.2, -0.2, -0.2); let b = vec3f(-0.2, -0.2, 0.2); let c = vec3f(-0.2, 0.2, -0.2); let d = vec3f(0.2); return normalize(qrot(pose[f].legQ, a * legD(f, l + a).x + b * legD(f, l + b).x + c * legD(f, l + c).x + d * legD(f, l + d).x)); }
   let q = p - pose[f].vol.xyz; let e = 0.12; let a = vec3f(e, -e, -e); let b = vec3f(-e, -e, e); let c = vec3f(-e, e, -e); let d = vec3f(e);
   return normalize(a * textureSampleLevel(fineT, lin, volUV(f, q + a), 0.0).x + b * textureSampleLevel(fineT, lin, volUV(f, q + b), 0.0).x + c * textureSampleLevel(fineT, lin, volUV(f, q + c), 0.0).x + d * textureSampleLevel(fineT, lin, volUV(f, q + d), 0.0).x + 1e-7);
 }
@@ -104,7 +104,7 @@ fn shoeRay(f: u32, o: vec3f, d: vec3f, tmax: f32) -> f32 {
   let iq = qinv(S.q); let lo = qrot(iq, o - S.p.xyz) / S.a.z; let ld = qrot(iq, d);
   let bx = boxHit(lo, ld, vec3f(-5.6, -0.1, -2.0), vec3f(5.6, 12.0, 27.3)); var t = max(bx.x, 0.0); let te = min(tmax / S.a.z, bx.y);
   if (t >= te) { return -1.0; }
-  let bent = abs(S.p.w) > 0.02 || (HAS_BOOT && S.b.z > 0.0 && (S.b.x < 0.99 || look.shoeB[f].y < 6.0)) || (SHOE_OPEN && abs(S.o.x) + S.o.y > 0.001);
+  let bent = abs(S.p.w) > 0.02 || (HAS_BOOT && S.b.z > 0.0 && (look.shoeB[f].y < 6.0 || (SHOE_OPEN && S.z.x > 0.0))) || (SHOE_OPEN && abs(S.o.x) + S.o.y > 0.001);
   for (var i = 0; i < 20; i++) {
     var q = lo + ld * t; if (bent) { q = shoeLocal(S, o + d * t * S.a.z); }
     let far = shoeFar(f, q); if (far > 0.35) { t += far - 0.16; if (t > te) { return -1.0; } continue; }
@@ -147,10 +147,11 @@ fn shadow(p: vec3f, d: vec3f, tmax: f32, chains: bool) -> f32 {
     let o = toFoot(f, p); let r = dirToFoot(f, d);
     if (footRay(f, o, r, tmax / s, 0.9, 48) > 0.0) { return 0.0; }
     if (HAS_SHOE && shoeRay(f, o, r, tmax / s) > 0.0) { return select(0.0, 0.7, look.shoeA[f].w == 4.0 || look.shoeB[f].x == 9.0); }
-    if (HAS_BOOT && !FAST && bootMarch(f, o, r, 0.0, tmax / s, 40) > 0.0) { return select(0.0, 0.7, look.shoeA[f].w == 4.0); }
+    if (HAS_BOOT && (!FAST || (SHOE_OPEN && shoeP[f].z.z > 0.0)) && bootMarch(f, o, r, 0.0, tmax / s, select(40, 24, FAST)) > 0.0) { return select(0.0, 0.7, look.shoeA[f].w == 4.0); }
     if (HAS_JEWEL && FAST) { if (chains && chainRay(f, o, r, 1.6).part != 9u) { return 0.0; } }
     else if (HAS_JEWEL && jewelMarch(f, o, r, tmax / s) > 0.0) { return 0.0; }
   }
+  if (HAS_SEAT) { lapTop = 58.0; if (seatHit(p, d, 0.05, tmax, select(40, 22, FAST)).part != 9u) { return 0.0; } }
   return 1.0;
 }
 fn shoeN(f: u32, q: vec3f) -> vec3f {
@@ -168,11 +169,13 @@ fn trace(p: vec3f, d: vec3f, tmax: f32, jw: bool) -> Hit {
     if (t > 0.0 && t * s < h.t) { h = Hit(t * s, 2u, f, 0u); if (HAS_BOOT && look.shoeA[f].w != 4.0 && bootOver(f, o + r * t)) { h.id = 4u; h.part = 1u; } }   // 筒は脚に沿うので、脚に当たれば革が見える
     var k = -1.0; if (HAS_SHOE) { k = shoeRay(f, o, r, h.t / s); }
     if (k > 0.0 && k * s < h.t) { h = Hit(k * s, 4u, f, 0u); }
+    if (HAS_BOOT && SHOE_OPEN && shoeP[f].z.z > 0.0) { let b = bootMarch(f, o, r, 0.0, h.t / s, 24); if (b > 0.0 && b * s < h.t) { h = Hit(b * s, 4u, f, 1u); } }
     if (HAS_JEWEL && jw) {
       var j: JHit; if (FAST) { j = chainRay(f, o, r, h.t / s); } else { j = jewelHit(f, o, r, h.t / s, true); }
       if (j.part != 9u) { h = Hit(j.t * s, 5u, f, j.part); }
     }
   }
+  if (HAS_SEAT) { lapTop = 58.0; let k = seatHit(p, d, 0.05, h.t, select(40, 22, FAST)); if (k.part != 9u) { h = Hit(k.t, 7u, 0u, k.part); } }
   return h;
 }
 fn directNoShadow(p: vec3f, n: vec3f) -> vec3f {
@@ -206,7 +209,8 @@ fn shadeHit(h: Hit, o: vec3f, d: vec3f) -> vec3f {
   let p = o + d * h.t;
   if (HAS_JEWEL && h.id == 5u) { return shadeJewel(h, p, d); }
   var alb = look.shoeA[h.f].rgb;
-  if (h.id == 1u) {
+  if (HAS_SEAT && h.id == 7u) { alb = seatAlb(h.part); }
+  else if (h.id == 1u) {
     if (FAST) { alb = look.floorA.rgb * select(0.88, 0.06, look.floorA.w == 2.0); } else { alb = floorSurface(p.xz + vec2f(0.0, frame.jitter.w), 0.25).albedo; }
   } else if (h.id != 4u) { alb = skinAlbedo(look.skinA[h.f].w, look.skinB[h.f].x * 0.8, 0.08); let tx = look.texA[h.f]; if (look.texC[h.f].w > 0.5) { let k = exp(-2.4 * pow(tx.w / 27.0, 1.12)); alb = alb * k + (tx.rgb + 0.012) * (1.0 - k); } }
   let c = frame.prevViewProj * vec4f(p, 1.0);
@@ -221,7 +225,8 @@ fn shadeHit(h: Hit, o: vec3f, d: vec3f) -> vec3f {
   if (h.id == 1u) {
     let q0 = volD(0u, toFoot(0u, p)).x; let q1 = volD(1u, toFoot(1u, p)).x;
     occ = sat(0.12 + min(abs(q0), abs(q1)) * 0.22);
-  } else if (h.id == 4u && h.part == 0u) { n = dirFromFoot(h.f, qrot(shoeP[h.f].q, shoeN(h.f, shoeLocal(shoeP[h.f], q)))); }
+  } else if (HAS_SEAT && h.id == 7u) { n = seatN(h.part, p); }
+  else if (h.id == 4u && h.part == 0u) { n = dirFromFoot(h.f, qrot(shoeP[h.f].q, shoeN(h.f, shoeLocal(shoeP[h.f], q)))); }
   else { n = dirFromFoot(h.f, hitN(h.f, q)); }
   return alb * (directNoShadow(p, n) * occ + envL(n) * occ * 0.7);
 }

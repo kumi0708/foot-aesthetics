@@ -1,8 +1,31 @@
 const SNX = 112u; const SNY = 256u; const SNZ = 288u; const SVOX = 0.1;
 const SHOE0 = vec3f(-5.6, -0.15, -1.2); const SEXT = vec3f(11.2, 25.6, 28.8);
 // p.w = 屈曲角, a = (装着率, 状態(1 = 甲革, 2 = 帯だけの靴), 尺度, 前底高), o = (履き口の広がり, 足首の帯の開き角, ヒール差, 前底厚)
-// 長いブーツ: lq, lp = すねについて動く革を靴の座標へ戻す変換(lp.w = 足裏の高さ), b = (すねについて動く度合い, 履き口の高さ, 足首側の革を断つ中底からの高さ, 下ろした筒のたるみ)
-struct ShoePose { q: vec4f, p: vec4f, a: vec4f, o: vec4f, lq: vec4f, lp: vec4f, b: vec4f }
+// 長いブーツ: lq, lp = すねについて動く革を靴の座標へ戻す変換(lp.w = 足裏の高さ), b = (すねについて動く度合い, 履き口の高さ, 足首側の革を断つ中底からの高さ, 足首の前の張り出し)
+// sq, sp = 筒の姿勢(下腿の座標 → 足の座標、回転と位置)。履いている間は脚に一致し、脱いだ後は靴の上に立つ
+// z = (後ろのファスナーの開き, 開き始めの高さ, 脚から離れた度合い, 足首まわりの膨らみ)
+struct ShoePose { q: vec4f, p: vec4f, a: vec4f, o: vec4f, lq: vec4f, lp: vec4f, b: vec4f, sq: vec4f, sp: vec4f, z: vec4f }
+fn shoeRigid(q: vec4f, p: vec4f, a: vec4f, o: vec4f) -> ShoePose { let i = vec4f(0.0, 0.0, 0.0, 1.0); let n = vec4f(0.0); return ShoePose(q, p, a, o, i, n, n, i, n, n); }
+
+// 後ろのファスナーを開いた筒。革は伸びないので、前の線を止めたまま、断面の輪を大きな弧へ広げて表す
+struct Roll { p: vec3f, cut: f32, turn: f32 }   // 閉じた筒での位置, 開いた縁までの距離(正 = 革がない), 面の向きの回転
+fn shaftR(y: f32) -> vec2f { return vec2f(3.3 + 1.9 * ramp(13.0, 29.0, y) - 0.7 * ramp(31.0, 41.0, y) + 2.2 * ramp(43.0, 62.0, y), 8.9 + 0.3 * ramp(16.0, 30.0, y)); }   // 太さ, 前の面の位置
+fn zipOpen(Z: vec4f, y: f32) -> f32 { return Z.x * ramp(Z.y, Z.y + 13.0, y); }
+// 踵と前足部が通る間だけ、足首のくびれが押し広げられる
+fn swell(Z: vec4f, y: f32) -> f32 { return 1.0 + Z.w * ramp(-1.5, 4.0, y) * ramp(25.0, 13.0, y); }
+// 抜けていく甲に押されて、足首の前の革だけが前へ張り出す(cm)
+fn dent(b: f32, y: f32) -> f32 { return b * ramp(5.5, 15.0, y) * ramp(38.0, 16.0, y); }
+fn unroll(Z: vec4f, bulge: f32, l0: vec3f) -> Roll {
+  let b0 = swell(Z, l0.y); let bz = dent(bulge, l0.y); let l = vec3f(l0.x / b0, l0.y, l0.z - bz * ramp(3.0, 9.0 + bz, l0.z)); let k = zipOpen(Z, l.y); if (k < 1e-3) { return Roll(l, -1e3, 0.0); }
+  let g = shaftR(l.y); let r = g.x * (1.0 + k); let v = vec2f(l.x, l.z - g.y + r); let rho = length(v); let a = atan2(v.x, v.y);
+  let m = max(rho - r + g.x, 0.15); let b = clamp(a * (1.0 + k), -PI, PI);
+  return Roll(vec3f(m * sin(b), l.y, g.y - g.x + m * cos(b)), (abs(a) - PI / (1.0 + k)) * min(rho, r), b - a);
+}
+fn enroll(Z: vec4f, l: vec3f) -> vec3f {
+  let w = swell(Z, l.y); let k = zipOpen(Z, l.y); if (k < 1e-3) { return vec3f(l.x * w, l.y, l.z); }
+  let g = shaftR(l.y); let r = g.x * (1.0 + k); let v = vec2f(l.x, l.z - g.y + g.x); let m = length(v) - g.x + r; let a = atan2(v.x, v.y) / (1.0 + k);
+  return vec3f(m * sin(a) * w, l.y, g.y - r + m * cos(a));
+}
 
 // 着脱中の靴の変形の逆写像。履き口を広げ、尾錠を外した足首の帯を、後ろの縦帯を軸に左右へ開く
 fn closeShoe(o: vec4f, q: vec3f, upper: bool) -> vec3f {
@@ -48,6 +71,7 @@ const HINGEX = 1.7; const HINGEW = 0.6; const HINGEK = 0.5;   // 開く軸の位
 var<private> openGap: f32 = 1e3;
 // shoeLocal が書く、長いブーツの足首側の革を断つ線。筒を下ろした後だけ正の側が現れる
 var<private> volCut: f32 = -1e3;
+var<private> volZip: f32 = -1e3;   // そのうち、ファスナーの開いた縁
 // 足首の帯の中心の高さ(踵の座面から)。踵が上がるほど足首は前へ倒れ、座面からは低くなる
 fn ringH(H: f32) -> f32 { return 2.8 + 6.5 * sqrt(max(1.0 - sq(H / 13.4), 0.0)) - 0.149 * H; }
 
@@ -73,18 +97,17 @@ fn mouthH(q: vec3f, H: f32, plat: f32) -> f32 { let s = insoleY(q.z, H, plat); r
 fn shoeLocal(S: ShoePose, p: vec3f) -> vec3f {
   var q = qrot(qinv(S.q), p - S.p.xyz);
   let zy = unbendSole(vec2f(q.z, q.y - S.a.w), 14.6, 3.4, S.p.w, S.a.y > 1.5);
-  var r = vec3f(q.x, zy.y + S.a.w, zy.x) / S.a.z; volCut = -1e3;
+  var r = vec3f(q.x, zy.y + S.a.w, zy.x) / S.a.z; volCut = -1e3; volZip = -1e3; var high = 0.0;
   if (S.b.z > 0.0) {
     // 足首を境に、革の付き従う相手を足からすねへなめらかに替える。足首を曲げても筒が脚から離れない
     let u = (qrot(S.lq, p) + S.lp.xyz) / S.a.z; r = mix(r, u, S.b.x * ramp(5.5, 12.0, u.y - S.lp.w));
     let h = mouthH(r, S.o.z, S.o.w); if (S.o.w > 0.0) { volCut = (h - S.b.z) * 0.9; }
-    if (S.b.w > 0.0) {
-      // 下ろした筒は、足首のまわりでたるむ
-      let a = atan2(r.z - 5.5, r.x); let k = S.b.w * ramp(S.b.z - 7.5, S.b.z - 5.0, h) * ramp(S.b.z - 0.2, S.b.z - 1.6, h) * (0.5 + 0.5 * sin(r.y * 3.1 + 1.1 * sin(a * 2.0 + 0.6) + 0.5 * sin(a * 3.0)));
-      r = vec3f(r.x * (1.0 - 0.13 * k), r.y, 5.5 + (r.z - 5.5) * (1.0 - 0.10 * k));
+    if (SHOE_OPEN && S.z.x > 0.0) {
+      let Q = qmul(S.lq, S.sq); let o = qrot(S.lq, S.sp.xyz) + S.lp.xyz; let R = unroll(S.z, S.b.w, qrot(qinv(Q), r * S.a.z - o));
+      r = (qrot(Q, R.p) + o) / S.a.z; volZip = R.cut * 0.9; volCut = max(volCut, volZip); high = ramp(9.0, 12.5, R.p.y);
     }
   }
-  if (SHOE_OPEN && abs(S.o.x) + S.o.y > 0.001) { return closeShoe(S.o, r, S.a.y < 1.5); }
+  if (SHOE_OPEN && abs(S.o.x) + S.o.y > 0.001) { return mix(closeShoe(S.o, r, S.a.y < 1.5), r, high); }
   return r;
 }
 fn shoeUV(f: u32, q: vec3f) -> vec3f {

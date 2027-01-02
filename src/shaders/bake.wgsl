@@ -15,7 +15,7 @@ fn coarse(@builtin(global_invocation_id) g: vec3u) {
   let d = evalFoot(f, p);
   textureStore(coarseOut, g, vec4f(d, 0.0, 0.0));
   // 継ぎ目より上は下腿の距離場が受け持つ
-  if (max(d.x, d.y) > -0.5 && min(d.x, d.y) < 0.53 && legInv(pose[f].legQ, pose[f].legP, p).y < LCUT + 0.9) {
+  if (max(d.x, d.y) > -0.5 && min(d.x, d.y) < 0.53 && belowSeam(f, p)) {
     let i = atomicAdd(&args[0], 1u);
     // 最上位の印は、表面が通らないブロック。動作中は粗い格子の補間で済ませる
     let away = min(abs(d.x), abs(d.y)) > 0.42;
@@ -23,6 +23,7 @@ fn coarse(@builtin(global_invocation_id) g: vec3u) {
   }
 }
 
+fn belowSeam(f: u32, p: vec3f) -> bool { let l = legInv(pose[f].legQ, pose[f].legP, p); return l.y < max(seamY(seamTilt(f), l), LCUT) + 0.9; }
 // 1次元あたり 65535 の上限を超えないよう、64列の2次元ディスパッチへ直す
 @compute @workgroup_size(1)
 fn prep() {

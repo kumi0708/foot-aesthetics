@@ -31,7 +31,7 @@ const SLOTS = 'foot-aesthetics.presets';
 /** スマホ用の画面構成にする条件。横向きの電話も含める */
 const PHONE = matchMedia('(max-width: 820px), (max-height: 520px) and (pointer: coarse)');
 /** スマホの画面下に常に並べる動作 */
-const MOVES: [string, string][] = [['stand', 'モデル立ち'], ['walk', '歩く'], ['weightShift', '重心移動'], ['heelRaise', 'かかと上げ'], ['pointe', 'バレエ風'], ['ankleCircle', '足首回し'], ['tiptoe', 'つま先立ち'], ['toeCurl', '足指の曲げ'], ['toeSpread', '足指を開く']];
+const MOVES: [string, string][] = [['stand', 'モデル立ち'], ['walk', '歩く'], ['sit', '座る'], ['seiza', '正座'], ['hugKnees', '体育座り'], ['weightShift', '重心移動'], ['heelRaise', 'かかと上げ'], ['pointe', 'バレエ風'], ['ankleCircle', '足首回し'], ['tiptoe', 'つま先立ち'], ['toeCurl', '足指の曲げ'], ['toeSpread', '足指を開く']];
 /** 操作画面が覆っている幅と高さ(px)。被写体を残りの中央へ寄せるのに使う */
 export function uiInsets(): { l: number; r: number; b: number } {
   if (!PHONE.matches) return { l: 172, r: 326, b: 60 };

@@ -35,6 +35,7 @@ fn evalFoot(f: u32, p: vec3f) -> vec2f {
       // 甲革に覆われた範囲と中底より下では必ず内側に留め、履き口の外では緩める
       let open = max(ramp(-0.35, 0.05, cut) * ramp(-0.25, 0.1, q.y - insoleY(q.z, look.shoeB[f].y, look.shoeB[f].z)), 1.0 - ramp(0.965, 1.0, S.a.x));
       let c = e.y + 0.035 - max(e.x - 0.14, 0.0) * 1.6 * open;
+      if (SHOE_OPEN && S.z.x > 0.0) { let give = 4.0 * ramp(0.02, 0.12, zipOpen(S.z, legInv(S.sq, S.sp, p).y)); return vec2f(max(d.skin, c + 0.02 - give), max(h, c - give)); }   // ファスナーを開いた革は、もう肌を押さえない
       return vec2f(max(d.skin, c + 0.02), max(h, c));
     }
   }

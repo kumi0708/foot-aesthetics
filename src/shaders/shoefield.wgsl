@@ -30,5 +30,5 @@ fn shoeRegion(f: u32, q: vec3f, n: vec3f) -> ShoeR {
   else if (reg == 2.0 && kind != 6.0 && q.y > insoleY(q.z, look.shoeB[f].y, look.shoeB[f].z) - 0.12 && (kind == 3.0 || kind == 9.0 || kind == 10.0 || (n.y > 0.3 && e.y < 0.12))) { reg = 1.0; }
   // 甲革の外へ張り出した底の縁は、中敷ではなくコバ
   else if (reg == 1.0 && e.y > 0.12 && kind != 3.0 && kind != 6.0 && kind != 9.0 && kind != 10.0) { reg = 2.0; }
-  return ShoeR(reg, cut);
+  return ShoeR(reg, select(cut, e.z, volZip > -1e3));   // 開いたファスナーの縁は、履き口の縁取りと分ける
 }

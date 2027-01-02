@@ -4,12 +4,13 @@ import type { Kernel } from './kernel.ts';
 import type { GpuTimer } from './timer.ts';
 import { shoeMisfit } from '../core/fit.ts';
 import { bootTop, shoeGeometry } from '../core/look.ts';
+import { BARE, cutRing, isSeat, seatPose, soleOf, type Sole, seatTime, type Seat } from '../core/sit.ts';
 import { MOTION, type State } from '../core/state.ts';
 
 export const MotionLayout = new StructLayout('Motion', {
   mode: 'f32', time: 'f32', amount: 'f32', gait: 'f32', dt: 'f32', substeps: 'f32', gravity: 'f32', load: 'f32',
   muscle: 'f32', damping: 'f32', friction: 'f32', tissue: 'f32',
-  man: 'vec4f', man2: 'vec4f', grab: 'vec4f', grabF: 'vec4f', shoe: ['vec4f', 2], step: 'vec4f', plant: 'vec4f',
+  man: 'vec4f', man2: 'vec4f', grab: 'vec4f', grabF: 'vec4f', shoe: ['vec4f', 2], step: 'vec4f', seatA: ['vec4f', 2], seatB: ['vec4f', 2], seatC: 'vec4f', plant: 'vec4f',
 });
 const MAX_STEPS = 4;
 export const DT = 1 / 60;
@@ -42,6 +43,11 @@ export class Physics {
   /** 着脱の姿勢の度合い 0〜1 と、右足が受け持つ体重 0〜1 (値, 速さ) */
   private step = 0;
   private split = false;
+  private soles(s: State) { return s.shoe.map((x, f) => { if (x.type === 'none' || this.don[f as 0 | 1] < 1) return BARE; const g = shoeGeometry(x); return soleOf(g.heel, g.platform); }) as [Sole, Sole]; }
+  /** 両脚の太ももの切れ口。足の座標の [左右, 上, 前] */
+  cuts(s: State) { const S = this.seat; if (!S.kind) return [cutRing(null), cutRing(null)]; const P = seatPose(S.kind, S.t, this.time, s.motion.amount, this.soles(s)); return P.legs.map((l) => cutRing(l, P.shift)); }
+  /** 座る動作。t = 座り始めてからの秒(立つ時は戻る), shift = 画面の中央へ寄せた距離 */
+  seat: { kind: Seat | null; t: number; shift: number } = { kind: null, t: 0, shift: 0 };
   private plant = [0, 0]; private lifted = [0, 0]; private hop = [0, 0]; private rise = [0, 0]; private reach = 0; private halting = false;   // 床に着いた足のずれ, 床を離れた時のずれ, 踏み直す高さの最大, 今の高さ, 今の歩幅
   private aim = 0.5;   // 体重の行き先。急に切り替えず、一定の速さまでで動かす
   private carry: [number, number] = [0.5, 0];
@@ -68,15 +74,17 @@ export class Physics {
   }
   /** 歩行で進んだ距離(cm)。描画側はこの分だけ床を後ろへ送る */
   get travel() { return this.travelled; }
-  reset() { this.resetPending = true; this.clothInit = true; this.jewelInit = true; this.gait = 0; this.belt = 0; this.plant = [0, 0]; this.lifted = [0, 0]; this.hop = [0, 0]; this.rise = [0, 0]; this.reach = 0; this.halting = false; this.step = 0; this.split = false; this.aim = 0.5; this.carry = [0.5, 0]; }
+  reset() { this.resetPending = true; this.clothInit = true; this.jewelInit = true; this.gait = 0; this.belt = 0; this.plant = [0, 0]; this.lifted = [0, 0]; this.hop = [0, 0]; this.rise = [0, 0]; this.reach = 0; this.halting = false; this.step = 0; this.split = false; this.aim = 0.5; this.carry = [0.5, 0]; this.seat = { kind: null, t: 0, shift: 0 }; }
 
   /** 着脱の動きの最中か。体重が両足へ戻るまでを含む。片方だけ脱いだ姿で立ち止まっている間は含まない */
-  busy(s: State) { return this.calm(s) || (this.step > 0 && !this.split); }
+  busy(s: State) { return this.seating(s) || this.calm(s) || (this.step > 0 && !this.split); }
   /** 靴を脱いで後ろへ下がった距離(cm, 0〜33)。カメラが付いていくための目安 */
   retreat(s: State) {
     const of = (f: 0 | 1) => { const x = s.shoe[f].type === 'none' ? 0 : Math.min(1, Math.max(0, (0.6 - this.don[f]) / 0.6)); return 33 * x * x * (3 - 2 * x); };
     return of(0) * this.carry[0] + of(1) * (1 - this.carry[0]);
   }
+  /** 座る、または立ち上がる途中か */
+  seating(s: State) { const S = this.seat; return S.kind !== null ? S.kind !== s.motion.mode || S.t < seatTime(S.kind) : isSeat(s.motion.mode); }
   private needs(s: State, f: 0 | 1) { return s.shoe[f].type !== 'none' && Math.abs(this.donTarget[f] - this.don[f]) > 1e-6; }
   /** 着脱の段取り。支える足へ体重を移し終えてから、反対の足を1本ずつ動かす */
   private choreograph(s: State, dt: number) {
@@ -97,7 +105,7 @@ export class Physics {
       if (!this.needs(s, f) || (f !== cur && !both)) continue;
       const on = this.don[f], d = this.donTarget[f] - on, start = on === 0 || on === 1;
       // モデル立ちの足をそろえ、体重を移し終えるまで待つ
-      if (start && ((this.posed(s) && this.pose > 0) || this.gait > 0 || Math.abs(this.plant[f]!) > 0.15 || Math.abs(this.carry[0] - want) > 0.12)) continue;
+      if (start && (this.seat.kind !== null || (this.posed(s) && this.pose > 0) || this.gait > 0 || Math.abs(this.plant[f]!) > 0.15 || Math.abs(this.carry[0] - want) > 0.12)) continue;
       const tall = bootTop(s.shoe[f]) > 0, shaft = tall && (on > SHAFT_DOWN || (on === SHAFT_DOWN && d > 0)), x = Math.min(on / (tall ? SHAFT_DOWN : 1), 1), ends = Math.min(1, 0.24 + 3.4 * x, 0.28 + 5 * (1 - x));   // 床に触れる側ほどゆっくり
       this.don[f] = on + Math.sign(d) * Math.min(Math.abs(d), (dt / DON_TIME) * (shaft ? 0.18 : ends));
     }
@@ -110,7 +118,7 @@ export class Physics {
   private calm(s: State) { return this.needs(s, 0) || this.needs(s, 1); }
   /** 位相と、歩行で流れる床を進める */
   private advance(s: State, dt: number) {
-    const m = s.motion, rest = this.calm(s) || this.step > 0, walk = m.mode === 'walk' && (!rest || this.gait > 0);
+    const m = s.motion, rest = this.calm(s) || this.step > 0 || (this.seat.kind !== null && !isSeat(m.mode)), walk = m.mode === 'walk' && (!rest || this.gait > 0);
     if (m.mode !== this.mode) { this.mode = m.mode; this.time = 0; if (walk) this.gait = 0; }
     // 着脱の前は急に止まらず、歩幅を縮めながら数歩で立ち止まる
     this.gait = walk ? Math.min(1, Math.max(0, this.gait + ((rest ? -1 : 1) * dt) / (this.halting ? 2.6 : rest ? 1.2 : GAIT.ramp))) : Math.max(0, this.gait - dt / 0.7);
@@ -133,15 +141,29 @@ export class Physics {
     if (!walk) this.rise = this.rise.map((x) => x * Math.exp(-dt / 0.1));
     this.reach = reach;
     // 立ち止まるときは、足のつなぎに合わせて床もなめらかに止める
+    this.sit(s, dt);
     this.belt = walk ? (GAIT.stride * (0.45 + 0.55 * m.amount) * g * rate) / GAIT.period : this.belt * Math.exp(-dt / 0.12);
     if (this.belt < 0.01) this.belt = 0;
-    this.travelled += this.belt * dt;
+    this.travelled += this.belt * dt - this.slide;
+  }
+
+  private slide = 0;
+  /** 腰かけ。座り始めに後ろから静かに寄せる。z は足の座標 */
+  stool() { const S = this.seat, e = 1 - Math.min(1, S.t / 1.15); return { on: S.kind === 'sit', z: -33 + S.shift - 190 * e * e * e }; }
+  /** 座る動作を進める。別の動作や靴の着脱を選ぶと、来た道を戻って立ち上がる */
+  private sit(s: State, dt: number) {
+    const m = s.motion, want = isSeat(m.mode) && !this.calm(s) && this.step === 0 && this.gait === 0 ? m.mode : null, S = this.seat;
+    if (S.kind === null && want) { S.kind = want; S.t = 0; this.time = 0; }
+    if (S.kind === null) { this.slide = 0; return; }
+    if (S.kind === want) S.t = Math.min(seatTime(want), S.t + dt); else S.t = Math.max(0, S.t - dt * 1.05);
+    const x = seatPose(S.kind, S.t).shift; this.slide = x - S.shift; S.shift = x;
+    if (S.t === 0 && S.kind !== want) S.kind = null;
   }
 
   encode(enc: GPUCommandEncoder, s: State, steps: number, timer?: GpuTimer) {
     const p = s.physics, m = s.motion;
     // 前の靴の位置が、初期化直後の接地計算へ混ざらないようにする
-    if (this.resetPending) this.device.queue.writeBuffer(this.buf.shoeP!, 0, Float32Array.from({ length: 56 }, (_, i) => (i % 28 === 3 ? 1 : 0)));
+    if (this.resetPending) this.device.queue.writeBuffer(this.buf.shoeP!, 0, Float32Array.from({ length: 80 }, (_, i) => (i % 40 === 3 ? 1 : 0)));
     for (let k = 0; k < Math.min(steps, MAX_STEPS); k++) {
       const dt = DT * m.timeScale; if (!this.fitting) this.advance(s, dt);
       // モデル立ちの足は前後にずれているので、着脱はそろえて立ってから始める
@@ -150,11 +172,18 @@ export class Physics {
       const w = MotionLayout.writer();
       const put = (key: Parameters<typeof w.set>[0], v: number | number[], i = 0) => w.set(key, v, i);
       if (!this.fitting) this.choreograph(s, dt);
+      const seat = this.fitting ? null : this.seat.kind;
+      if (seat) {
+        const soles = this.soles(s);
+        const P = seatPose(seat, this.seat.t, this.time, m.amount, soles), e = Math.min(1, this.seat.t / 0.45);
+        P.legs.forEach((l, f) => { put('seatA', [l[0]! + P.shift, l[1]! - soles[f]!.plat, l[2]! - soles[f]!.flat, l[3]!], f); put('seatB', [l[4]!, l[5]!, l[6]!, l[7]!], f); });
+        put('seatC', [P.legs[0][8]!, P.legs[1][8]!, e * e * (3 - 2 * e), 1]);
+      }
       const still = (calm || this.step > 0) && !this.posed(s) && !(m.mode === 'walk' && this.gait > 0), easePose = this.pose * this.pose * (3 - 2 * this.pose);
-      put('mode', MOTION.indexOf(still ? 'neutral' : m.mode)); put('time', this.time); put('amount', m.mode === 'stand' ? easePose : m.amount); put('gait', this.smoothGait);
+      put('mode', MOTION.indexOf(seat ?? (still || isSeat(m.mode) ? 'neutral' : m.mode))); put('time', this.time); put('amount', m.mode === 'stand' ? easePose : m.amount); put('gait', this.smoothGait);
       put('dt', dt); put('substeps', p.substeps + 4); put('gravity', p.gravity); put('load', p.load);
       put('muscle', p.muscle); put('damping', p.damping); put('friction', p.friction); put('tissue', p.tissue);
-      put('man', [m.ankle, m.toeFlex, m.toeSpread, m.heel]); put('step', this.fitting ? [0, 0.5, 1, 0] : [this.step * this.step * (3 - 2 * this.step), this.carry[0], easePose, 0]); put('plant', this.fitting ? [0, 0, 0, 0] : [...this.plant, ...this.rise]); put('man2', [m.shift, this.resetPending ? 1 : 0, this.fitting ? 1 : 0, this.fitting ? 0 : this.belt]);
+      put('man', [m.ankle, m.toeFlex, m.toeSpread, m.heel]); put('step', this.fitting ? [0, 0.5, 1, 0] : [this.step * this.step * (3 - 2 * this.step), this.carry[0], easePose, 0]); put('plant', this.fitting ? [0, 0, 0, 0] : [...this.plant, ...this.rise]); put('man2', [m.shift, this.resetPending ? 1 : 0, this.fitting ? 1 : 0, this.fitting ? 0 : this.belt - this.slide / dt]);
       put('grab', this.grab ? [...this.grab.p, this.grab.foot] : [0, 0, 0, -1]);
       put('grabF', [...(this.grab?.f ?? [0, 0, 0]), (s.stance.gap + legRoom(s.anatomy)) / 2]); // w = 両足の中心線までの距離
       s.shoe.forEach((x, f) => {

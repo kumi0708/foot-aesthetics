@@ -9,10 +9,10 @@ fn shoeMarchN(f: u32, o: vec3f, d: vec3f, t0: f32, tmax: f32, steps: i32) -> f32
   let S = shoeP[f]; if (S.a.y < 0.5) { return -1.0; }
   // 靴全体の包含箱。屈曲を見込んで少し広げる
   let lo = qrot(qinv(S.q), o - S.p.xyz); let ld = qrot(qinv(S.q), d);
-  var side = 0.0; if (SHOE_OPEN) { side = select(0.0, 5.0, S.o.y > 0.0) + 1.8 * abs(S.o.x); } let bx = boxHit(lo, ld, SHOE0 * S.a.z - vec3f(side, 2.5, 1.5 * step(0.001, abs(S.o.x))), (SHOE0 + SEXT) * S.a.z + vec3f(side, 3.5, 0.0));
+  var side = 0.0; if (SHOE_OPEN) { side = select(0.0, 5.0, S.o.y > 0.0) + 1.8 * abs(S.o.x); } var rear = 1.5 * step(0.001, abs(S.o.x)); if (HAS_BOOT && SHOE_OPEN && S.z.x > 0.0) { side += 4.0; rear += 5.0; } let bx = boxHit(lo, ld, SHOE0 * S.a.z - vec3f(side, 2.5, rear), (SHOE0 + SEXT) * S.a.z + vec3f(side, 3.5, 0.0));
   var t = max(t0, bx.x); var te = min(tmax, bx.y);
   if (HAS_BOOT && S.b.y > BLB) {   // 筒が立っている間、境目より上は boot.wgsl が受け持つ
-    let c = bootClip(legOf(f, o), qrot(qinv(pose[f].legQ), d), vec2f(t, te), true); t = c.x; te = c.y;
+    let c = bootClip(shaftOf(f, o), qrot(qinv(S.sq), d), vec2f(t, te), true); t = c.x; te = c.y;
   }
   if (t >= te) { return -1.0; }
   let mid = 0.10 + 0.5 * select(0.075, 0.16, look.shoeB[f].x == 6.0); var pt = t; var ps = 0.0;

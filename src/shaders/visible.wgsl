@@ -18,7 +18,7 @@ fn shoeAt(f: u32, q: vec3f) -> f32 { return shoeDist(f, q).x; }
 var<private> resin: f32;
 var<private> jpart: u32;
 var<private> spart: u32;   // 靴のうち、1 = 長いブーツの筒
-fn bootAt(f: u32, p: vec3f) -> f32 { return bootField(f, p, legOf(f, p)).d; }
+fn bootAt(f: u32, p: vec3f) -> f32 { return bootField(f, p, shaftOf(f, p)).d; }
 
 // 爪が、履いている靴の甲革を内側から突き抜けた所か。肌は革の内側へ押さえて描くので、爪もそこでは革に譲る
 fn nailCovered(f: u32, p: vec3f) -> bool {
@@ -27,21 +27,32 @@ fn nailCovered(f: u32, p: vec3f) -> bool {
   let v = textureSampleLevel(shoeT, lin, shoeUV(f, q), 0.0); return max(v.z, volCut) < -0.05 && v.y > 0.08 && v.y < 1.2;
 }
 
+// 長いブーツから足を抜く間に、革を内側から押しすぎた肌か。革が伸びて包むものとして隠す
+fn legCovered(f: u32, p: vec3f) -> bool {
+  let S = shoeP[f]; if (S.z.x <= 0.0 || S.a.x < 0.45 || S.a.x > 0.999 || look.shoeA[f].w == 4.0) { return false; }
+  let l = shaftOf(f, p); if (l.y > 5.0 && l.z < 3.0) { return false; }   // 後ろは開いているので、縁から出た踵はそのまま見せる
+  if (l.y > BLB) { let B = bootField(f, p, l); return B.last > 0.0 && B.last < 3.0 && max(B.cut, B.zip) < -0.15; }
+  let q = shoeLocal(S, p); if (!shoeIn(q)) { return false; }
+  let v = textureSampleLevel(shoeT, lin, shoeUV(f, q), 0.0); return (v.y > 0.0 && v.y < 3.0 && max(v.z, volCut) < -0.1) || q.y < insoleY(q.z, look.shoeB[f].y, look.shoeB[f].z) - 0.03;
+}
+
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) g: vec3u) {
   if (any(g.xy >= vec2u(frame.res.xy))) { return; }
   let ray = cameraRay(vec2f(g.xy) + 0.5 + frame.jitter.xy);
   var best = 1e9; var id = 0u; var bf = 0u; var nh = NailHit(-1.0, 0u, vec3f(0.0), 0.0, 0.0);
   let cutH = f32(pcg3(vec3u(g.xy, u32(frame.misc.x) + 9u)).x) / 4294967296.0;
+  let dressed = HAS_SEAT && frame.strip.w > 0.0 && f32(pcg3(vec3u(g.xy, u32(frame.misc.x) + 77u)).x) / 4294967296.0 < frame.strip.w;
   for (var f = 0u; f < 2u; f++) {
     let s = frame.footS[f].x;
     let o = toFoot(f, ray.o); let d = dirToFoot(f, ray.d);
     // 下腿の上端は画素ごとに高さを散らして切り、平均で霧のように溶かす
-    let top = LTOP - 4.5 * cutH;
+    var top = LTOP - 2.0 * cutH; if (dressed) { top = LAPHEM + 5.0; }
     var t = marchFoot(f, o, d, 0.0, best / s, 0u, 110, top);
+    if (HAS_BOOT && SHOE_OPEN && t > 0.0 && legCovered(f, o + d * t)) { t = -1.0; }
     if (t > 0.0 && t * s < best) { best = t * s; bf = f; id = 2u; }
     let n = marchNails(f, o, d, min(best / s, 400.0));
-    if (n.t > 0.0 && !(HAS_SHOE && nailCovered(f, o + d * n.t))) { best = n.t * s; bf = f; id = 3u; nh = n; }
+    if (n.t > 0.0 && !(HAS_SHOE && nailCovered(f, o + d * n.t)) && !(HAS_BOOT && SHOE_OPEN && n.t > 0.0 && legCovered(f, o + d * n.t))) { best = n.t * s; bf = f; id = 3u; nh = n; }
     // 靴。透明樹脂は確率的に透過させ、時間方向の平均で半透明にする
     var ts = 0.0; resin = 0.0;
     for (var k = 0; k < 3 && HAS_SHOE; k++) {
@@ -83,6 +94,8 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     var j = JHit(-1.0, 9u); if (HAS_JEWEL) { j = jewelHit(f, o, d, best / s, true); }
     if (j.part != 9u) { best = j.t * s; bf = f; id = 5u; jpart = j.part; }
   }
+  var seatPart = 0u;
+  if (HAS_SEAT) { lapTop = select(-1e3, 62.0 - 7.0 * cutH, dressed); let h = seatHit(ray.o, ray.d, 0.0, best, 120); if (h.part != 9u) { best = h.t; id = 7u; bf = 0u; seatPart = h.part; resin = 0.0; } }
   // 床と背景
   var tf = -1.0;
   if (ray.d.y < 0.0) { tf = -ray.o.y / ray.d.y; }
@@ -99,9 +112,9 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
   }
   // タイツの層
   if (HAS_TEX && !webbed && (id == 2u || id == 3u) && look.texC[bf].w > 0.5) {
-    let top = LTOP - 4.5 * cutH;
+    var top = LTOP - 2.0 * cutH; if (dressed) { top = LAPHEM + 5.0; }
     tc = marchFoot(bf, toFoot(bf, ray.o), dirToFoot(bf, ray.d), 0.0, best / frame.footS[bf].x + select(0.02, 0.16, id == 3u), 1u, 110, top);
   }
-  let part = select(select(select(0u, nh.toe, id == 3u), jpart, id == 5u), spart, id == 4u);
+  var part = select(select(select(0u, nh.toe, id == 3u), jpart, id == 5u), spart, id == 4u); if (id == 7u) { part = seatPart; }
   textureStore(visOut, g.xy, vec4f(best, f32(id | (bf << 3u) | (part << 4u)), resin, tc));
 }

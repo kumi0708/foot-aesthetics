@@ -26,7 +26,7 @@ test('サイズ不適合を判定する', () => {
 });
 test('色の変換', () => { assert.deepEqual(hexToLinear('#000000'), [0, 0, 0]); assert.ok(Math.abs(hexToLinear('#ffffff')[1] - 1) < 1e-6); assert.ok(kelvinToRgb(3000)[0] > kelvinToRgb(3000)[2]); });
 test('自動撮影の道筋は切れ目がなく、カメラは床の上にある', () => {
-  assert.equal(CAMERAS.length, 11); assert.deepEqual(pathAt(0).map((v) => +v!.toFixed(6)), [...PATH[0]!]);
+  assert.equal(CAMERAS.length, 12); assert.deepEqual(pathAt(0).map((v) => +v!.toFixed(6)), [...PATH[0]!]);
   let p = pathAt(0); for (let i = 1; i <= 2000; i++) { const q = pathAt(i / 2000); // 見た目の速さは、被写体までの距離に対する移動量で決まる
     assert.ok(Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) / Math.hypot(q[0] - q[3], q[1] - q[4], q[2] - q[5]) < 0.02, String(i)); assert.ok(q[1] > 3); p = q; }
 });

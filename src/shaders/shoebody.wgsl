@@ -7,7 +7,7 @@
 @bind var<storage, read> pose: array<FootPose, 2>;
 @bind var<storage, read> poseShoe: array<FootPose, 2>;
 @bind var<storage, read_write> shoeP: array<ShoePose, 2>;
-@bind var<storage, read_write> shoeV: array<vec4f, 4>;    // 線速度, 角速度
+@bind var<storage, read_write> shoeV: array<vec4f, 6>;    // 線速度, 角速度, 筒の傾き(前, 横, それぞれの速さ)
 @bind var<storage, read_write> diag: array<vec4f>;
 @bind var shoeT: texture_3d<f32>;
 @bind var lin: sampler;
@@ -19,13 +19,43 @@ fn toePoint(P: FootPose, i: u32) -> vec3f {
   let T = P.toes[i % 5u]; let r = T.base.w;
   return bodyForward(P, toeForward(T, select(vec3f(0.0, -0.45 * r, T.seg.z - 0.7 * r), vec3f(0.0, 0.25 * r, T.seg.z), i < 5u)));
 }
-// 長いブーツの、脚について動く部分。脱ぐときは筒を足首まで下ろしてから、短いブーツと同じ道筋で足を抜く
+// 長いブーツの筒。後ろのファスナーを上から下まで開き、脚はその開き口から抜ける。
+// 脚が離れた筒は靴の上に残り、すねに押されて前へ倒れ、抜けた後は揺れながら立ち直る
+fn legForward(P: FootPose, l: vec3f) -> vec3f { return P.legP.xyz + qrot(P.legQ, l); }
+const SHAFTPIV = vec3f(0.0, 9.0, 5.5);
 fn withShaft(f: u32, s: ShoePose, on: f32) -> ShoePose {
   var r = s; let D = look.shoeD[f]; if (D.x < 1.0) { return r; }
   let P = pose[f]; let Q = poseShoe[f];
-  r.lq = qmul(Q.legQ, qinv(P.legQ)); r.lp = vec4f(Q.legP.xyz - qrot(r.lq, P.legP.xyz), Q.legP.y);
-  let down = ramp(0.985, 0.925, on);   // 先に脚の側の筒を足首まで下ろし、続けて靴の側を縮める。重なると履き口だけが輪になって残る
-  r.b = vec4f(ramp(0.82, 0.90, on), mix(D.x, BLB, down), select(10.6 + 3.4 * ramp(0.90, 0.925, on), 19.6, on > 0.925), ramp(0.93, 0.88, on)); return r;
+  // 長い筒は、開きながら自分の重みでひざ下まで下がる
+  let low = min(D.x, 40.5); let sag = ramp(0.97, 0.905, on); let top = mix(D.x, low, select(0.0, sag, D.x > low));
+  r.sq = P.legQ; r.sp = vec4f(P.legP.xyz, 0.0);
+  let zip = ramp(1.0, 0.90, on); r.z = vec4f(mix(0.10, 0.48, ramp(0.05, 0.45, on)) * ramp(1.0, 0.96, on), mix(D.x - 1.0, 4.0, zip), 0.0, 0.26 * ramp(0.90, 0.80, on) * ramp(0.34, 0.50, on));
+  var bulge = 0.0; let stay = ramp(0.865, 0.90, on);
+  if (stay < 1.0) {
+    let q0 = qmul(s.q, Q.legQ); let pv = s.p.xyz + qrot(s.q, qrot(Q.legQ, SHAFTPIV) + Q.legP.xyz);
+    // すねの前の線が、筒の前の面を押す角度
+    let a = qrot(qinv(q0), legForward(P, vec3f(0.0, 12.0, 8.7)) - pv); let b = qrot(qinv(q0), legForward(P, vec3f(0.0, 41.0, 8.9)) - pv);
+    // 足首の前は、甲が抜けていく間だけ柔らかく前へ張り出す
+    for (var i = 0; i < 6; i++) {
+      var c = mix(a, b, f32(i) * 0.12); if (i > 2) { c = qrot(qinv(q0), bodyForward(P, vec3f(0.0, 8.6 - 1.5 * f32(i - 3), 7.5 + 2.6 * f32(i - 3))) - pv); }
+      bulge = max(bulge, (c.z + SHAFTPIV.z - shaftR(c.y + SHAFTPIV.y).y + 1.0) * ramp(0.0, 3.0, c.y) * ramp(16.0, 11.0, c.y));
+    }
+    bulge = min(bulge, 6.0) * (1.0 - stay);
+    var push = -1.0; var side = vec2f(-1.0, 1.0); let d = b - a; let H = top - SHAFTPIV.y;
+    for (var i = 1; i <= 4; i++) {
+      let h = H * f32(i) * 0.25; let t = (h - a.y) / max(d.y, 1.0); if (t < 0.0 || t > 1.0) { continue; }
+      let c = a + d * t; let g = shaftR(h + SHAFTPIV.y); push = max(push, atan2(c.z - g.y + SHAFTPIV.z - dent(bulge, h + SHAFTPIV.y), h)); let room = 0.3 + 0.5 * g.x * r.z.x;
+      side = vec2f(max(side.x, atan2(c.x - room, h)), min(side.y, atan2(c.x + room, h)));
+    }
+    var L = shoeV[4u + f]; if (stay > 0.0) { L = vec4f(push, atan2(d.x, d.y), 0.0, 0.0); }
+    let h = mo.dt; let k = 90.0; let c = 5.0; let home = vec2f(0.07, -0.10 * ramp(0.5, 0.1, on));   // 空の筒は、隣の筒に当たらないよう外へ少し開いて立つ
+    L = vec4f(L.xy, (L.zw + h * k * (home - L.xy)) * exp(-c * h)); let n = L.xy + h * L.zw;
+    let m = vec2f(max(n.x, push), clamp(n.y, side.x, max(side.y, side.x))); L = vec4f(m, select(L.zw, (m - L.xy) / max(h, 1e-4), m != n)); shoeV[4u + f] = L;
+    let q1 = qmul(q0, qmul(qaxis(vec3f(1.0, 0.0, 0.0), L.x), qaxis(vec3f(0.0, 0.0, 1.0), -L.y)));
+    r.sq = normalize(mix(q1 * sign(dot(q1, P.legQ)), P.legQ, stay)); r.sp = vec4f(mix(pv, legForward(P, SHAFTPIV), stay) - qrot(r.sq, SHAFTPIV), 0.0); r.z.z = 1.0 - stay;
+  }
+  r.lq = qmul(Q.legQ, qinv(r.sq)); r.lp = vec4f(Q.legP.xyz - qrot(r.lq, r.sp.xyz), Q.legP.y);
+  r.b = vec4f(1.0, top, 19.6, bulge); return r;
 }
 fn wornPose(f: u32) -> ShoePose {
   let P = pose[f]; let Q = poseShoe[f];
@@ -38,20 +68,20 @@ fn wornPose(f: u32) -> ShoePose {
   for (var i = 0u; i < 10u; i++) { let c = qrot(qinv(q), toePoint(P, i) - o) - hinge; press = min(press, atan2(c.y, max(c.z, 1.5)) + 0.015); }
   // 1〜2度に満たない曲げは見えないので平らとみなし、描画側の曲げの計算を省けるようにする
   let b = min(max(up, 0.0), press); let bend = b * ramp(0.01, 0.035, abs(b));
-  return withShaft(f, ShoePose(q, vec4f(o, clamp(bend, -0.25, 1.15)), vec4f(1.0, shoeState(f), look.shoeC[f].w, look.shoeB[f].z + 0.6), vec4f(0.0), ID, vec4f(0.0), vec4f(0.0)), 1.0);
+  return withShaft(f, shoeRigid(q, vec4f(o, clamp(bend, -0.25, 1.15)), vec4f(1.0, shoeState(f), look.shoeC[f].w, look.shoeB[f].z + 0.6), vec4f(0.0)), 1.0);
 }
 // 装着率から、履き口の広がりと足首の帯の開きを決める。足が抜けたら革は元の形へ戻り、外した帯は開いたまま残る
 fn openOf(f: u32, on: f32) -> vec4f {
   let B = look.shoeB[f]; let u = 1.0 - on; let k = select(select(0.15, -0.60, B.x == 6.0), -0.65, isBoot(B.x));
-  let tall = look.shoeD[f].x > 1.0;   // 長いブーツは筒を下ろしてから開き、足が抜けきるまで閉じない
-  return vec4f(k * select(ramp(0.0, 0.07, u) * ramp(0.80, 0.62, u), ramp(0.10, 0.16, u) * ramp(0.92, 0.78, u), tall), 1.15 * f32(shoeRing(B, look.shoeC[f].z)) * ramp(0.0, 0.10, u), B.y, B.z);
+  let tall = look.shoeD[f].x > 1.0;   // 長いブーツは広げず、後ろのファスナーの開き口から抜く
+  return vec4f(k * select(ramp(0.0, 0.07, u) * ramp(0.80, 0.62, u), 0.0, tall), 1.15 * f32(shoeRing(B, look.shoeC[f].z)) * ramp(0.0, 0.10, u), B.y, B.z);
 }
 fn rotq(q: vec4f, w: vec3f) -> vec4f { return normalize(q + 0.5 * vec4f(w * q.w + cross(w, q.xyz), -dot(w, q.xyz))); }
 
 @compute @workgroup_size(1)
 fn main(@builtin(global_invocation_id) gid: vec3u) {
   let f = gid.x; let kind = look.shoeB[f].x; let o = f * 8u + 6u;
-  let rest = ShoePose(vec4f(0.0, 0.0, 0.0, 1.0), vec4f(0.0), vec4f(1.0, 0.0, max(look.shoeC[f].w, 0.5), look.shoeB[f].z + 0.6), vec4f(0.0), ID, vec4f(0.0), vec4f(0.0));
+  let rest = shoeRigid(vec4f(0.0, 0.0, 0.0, 1.0), vec4f(0.0), vec4f(1.0, 0.0, max(look.shoeC[f].w, 0.5), look.shoeB[f].z + 0.6), vec4f(0.0));
   // 木型を取る間は、靴を基準位置に固定して足だけを中底に落ち着かせる
   if (mo.man2.z > 0.5) { shoeP[f] = rest; return; }
   if (kind < 0.5) { shoeP[f] = rest; diag[o] = vec4f(diag[o].x, 0.0, 0.0, 0.0); return; }
@@ -128,7 +158,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   }
   shoeV[f * 2u] = vec4f(v, 0.0); shoeV[f * 2u + 1u] = vec4f(w, 0.0);
   let bend = mix(0.0, W.p.w, hold);
-  shoeP[f] = withShaft(f, ShoePose(q, vec4f(x - qrot(q, com), bend), vec4f(on, shoeState(f), sc, look.shoeB[f].z + 0.6), open, ID, vec4f(0.0), vec4f(0.0)), on);
+  shoeP[f] = withShaft(f, shoeRigid(q, vec4f(x - qrot(q, com), bend), vec4f(on, shoeState(f), sc, look.shoeB[f].z + 0.6), open), on);
   let err = distance(x, W.p.xyz + qrot(W.q, com));
   diag[o] = vec4f(diag[o].x, err, 2.0, viol);
 }

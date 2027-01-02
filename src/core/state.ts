@@ -16,7 +16,7 @@ export const ANKLET_TYPE = ['none', 'slim', 'double', 'rope', 'diamond', 'pearl'
 export const METAL = ['gold', 'silver', 'rose', 'platinum', 'black'] as const;
 export const CHARM = ['none', 'heart', 'star', 'moon', 'gem', 'butterfly'] as const;
 export const FLOOR = ['marble', 'wood', 'glass', 'cloth', 'paper'] as const;
-export const MOTION = ['stand', 'tiptoe', 'heelRaise', 'ankleCircle', 'toeCurl', 'toeSpread', 'walk', 'weightShift', 'pointe', 'manual', 'neutral'] as const;
+export const MOTION = ['stand', 'tiptoe', 'heelRaise', 'ankleCircle', 'toeCurl', 'toeSpread', 'walk', 'weightShift', 'pointe', 'manual', 'neutral', 'sit', 'seiza', 'hugKnees'] as const;
 
 export interface Nail { finish: (typeof NAIL_FINISH)[number]; color: string; color2: string; art: (typeof NAIL_ART)[number]; opacity: number; film: number; rough: number }
 export interface Textile {

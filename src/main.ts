@@ -3,7 +3,7 @@ import { Vector3 } from 'three';
 import { Engine } from './gpu/engine.ts';
 import { DT } from './gpu/physics.ts';
 import { Store } from './core/store.ts';
-import { HERO, MOTION_VIEW, pathAt, WALK_TALL, type View } from './core/presets.ts';
+import { HERO, pathAt, SELF_VIEW, viewFor, type View } from './core/presets.ts';
 import { warnings } from './core/fit.ts';
 import { App, download, h, uiInsets } from './ui/app.ts';
 
@@ -74,6 +74,7 @@ async function start() {
     const k = fit(); if (!fly && cine < 0) { if (scene) putView(scene); else cam.position.sub(engine.target).multiplyScalar(k / fitK).add(engine.target); } fitK = k;
   };
   controls.addEventListener('start', () => { scene = null; });
+  let own = false;   // 自分視点を選んでいる間は、動作を替えてもその姿勢の目の位置から見る
 
   // --- 内部解像度 ---
   const dprCap = Math.min(devicePixelRatio || 1, 2);
@@ -124,7 +125,7 @@ async function start() {
   const donning = () => engine.physics.busy(store.state);
 
   const app = new App({
-    store, camera: (v) => { stopCine(); camera(v); },
+    store, camera: (v) => { stopCine(); own = v === SELF_VIEW.stand; camera(own ? viewFor(store.state.motion.mode, true, false) : v); },
     snapshot: async () => { const s = store.state; engine.frame(s, { maxAccum: 1e9 }); return canvas.toDataURL('image/jpeg', 0.95); },
     action: (id, sides) => {
       if (id === 'don' || id === 'doff') {
@@ -183,7 +184,7 @@ async function start() {
     engine.cancel();   // 描きかけの静止画は古い設定のものなので捨てる
     const k = JSON.stringify([s.anatomy, s.shoe, s.textile, s.anklet, s.toeRing, s.physics, s.motion, s.stance]);
     if (k !== physKey) { physKey = k; wake(3); }
-    if (s.motion.mode !== modeKey) { modeKey = s.motion.mode; wake(4); if (cine < 0) camera(modeKey === 'walk' && innerWidth < innerHeight * 0.8 ? WALK_TALL : MOTION_VIEW[modeKey] ?? HERO); }
+    if (s.motion.mode !== modeKey) { modeKey = s.motion.mode; wake(4); if (cine < 0) camera(viewFor(modeKey, own, innerWidth < innerHeight * 0.8)); }
     const sk = s.shoe.map((x) => x.type).join();
     if (sk !== shoeKey) { shoeKey = sk; engine.physics.donTarget = [1, 1]; if (!donning()) engine.physics.don = [1, 1]; }
   });
@@ -209,7 +210,7 @@ async function start() {
     if (dynamic) { acc += Math.abs(dt - DT) < 0.003 ? DT : dt; steps = Math.min(3, Math.floor(acc / DT + 1e-6)); acc -= steps * DT; if (acc > 0.1) acc = 0; }
     offset();
     const ck = [...curView(), mg.l, mg.r, mg.b].map((v) => v!.toFixed(3)).join();
-    const moving = dynamic || !!fly || cine >= 0 || ck !== prev; prev = ck;
+    const moving = dynamic || !!fly || cine >= 0 || ck !== prev || engine.dressing; prev = ck;
     stillT = moving ? 0 : stillT + dt;
     // 動作中は解像度を落として滑らかさを、静止したら細部を優先する
     if (moving && !lowRes) { lowRes = true; layout(false); } else if (!moving && lowRes && stillT > 0.18) { lowRes = false; layout(true); }
@@ -240,7 +241,7 @@ async function start() {
     const g = engine.timer.total, d = engine.physics.diag, s = store.state;
     const warn = warnings(s).map((text) => ({ text, warn: true }));
     const e = d.length ? Math.max(...d.map((x) => x.jointError)) : 0, pen = d.length ? Math.max(...d.map((x) => x.penetration)) : 0;
-    const state = s.motion.paused ? '一時停止' : donning() ? '着脱中' : dynamic ? '演算中' : '静止';
+    const state = s.motion.paused ? '一時停止' : engine.physics.seating(s) ? (engine.physics.seat.kind === s.motion.mode ? '座る途中' : '立ち上がる途中') : donning() ? '着脱中' : dynamic ? '演算中' : '静止';
     app.setHud([
       { text: `${drew ? `${fps.toFixed(0)} fps` : '描画完了'}　GPU ${g ? `${g.toFixed(1)} ms` : '計測不可'}` },
       { text: `${engine.rw} × ${engine.rh}　${lowRes ? '動作優先' : engine.accum > 0 ? `高精細 ${engine.accum}/700` : '高精細'}` },

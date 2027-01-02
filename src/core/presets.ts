@@ -11,9 +11,16 @@ export const SHIN: View = [-78, 15, 74, 0.5, 15.8, 10, 25.5, 0.9];
 export const WALK_TALL: View = [-67, 25, 157, 0, 26, 10, 24.5, 0.6];
 /** 動作を選んだ時に移る、その動きが映える構図 */
 export const MOTION_VIEW: Record<string, View> = {
-  walk: [-134, 25, 110, 0, 28.5, 11, 25, 0.95], heelRaise: [-107.5, 23, 118.4, 1, 31, 9.4, 24.5, 0.56], tiptoe: [-107.5, 22, 118.4, 1, 32, 9.4, 24.5, 0.56], weightShift: [-50, 26, 160, 0.5, 29, 9, 24, 0.56],
+  walk: [-134, 23, 110, 0, 26.3, 11, 25, 0.95], heelRaise: [-107.5, 21.4, 118.4, 1, 29.3, 9.4, 24.5, 0.56], tiptoe: [-107.5, 20, 118.4, 1, 29.6, 9.4, 24.5, 0.56], weightShift: [-50, 26, 160, 0.5, 29, 9, 24, 0.56],
   pointe: [-107.5, 24, 118.4, 2, 29, 11, 24.5, 0.66], ankleCircle: [-66, 17, 72, -1, 13, 11, 25, 0.8], toeCurl: [-22, 17, 52, -1, 3.2, 16, 22, 1.1], toeSpread: [-8, 24, 50, 0, 2.2, 16, 22, 1.1],
+  sit: [-88, 37, 131, 0, 25.5, 9, 24.5, 1.04], seiza: [-78, 30, 112, 0, 11.5, 2, 20, 1.42], hugKnees: [-76, 30, 130, 0, 19.5, 3, 22.5, 0.95],
 };
+/** 自分視点。自分の目の高さから、ひざと足もとを見下ろす。動作を替えると、その姿勢の目の位置へ移る */
+export const SELF = '自分視点';
+const SELF_STAND: View = [0, 142, 24, 0, 2, 31, 28, 0.5];
+export const SELF_VIEW: Record<string, View> = { stand: SELF_STAND, sit: [0, 108, -5, 0, 30, 25, 41, 0.6], seiza: [0, 80, 1, 0, 4, 18, 41, 0.6], hugKnees: [0, 92, -6, 0, 12, 18, 36, 0.55] };
+/** 動作を選んだ時の構図。own = 自分視点のまま替えるか */
+export const viewFor = (mode: string, own: boolean, tall: boolean): View => (own ? SELF_VIEW[mode] ?? SELF_STAND : mode === 'walk' && tall ? WALK_TALL : MOTION_VIEW[mode] ?? HERO);
 export interface LookPreset { id: string; name: string; ja: string; view: View; patch: object }
 const both = <T>(x: T) => [x, structuredClone(x)];
 const nails = (x: object) => Array.from({ length: 10 }, () => ({ ...x }));
@@ -48,7 +55,7 @@ export function applyLook(s: State, id: string): State {
 export const CAMERAS: { name: string; view: View }[] = [
   { name: '全体', view: HERO }, { name: '横顔', view: [-160, 24, 36, 0.5, 29, 9, 24, 0.7] }, { name: '正面', view: [6, 27, 168, 0, 29, 8, 24, 0.5] },
   { name: '足もと', view: [-34, 22, 60, 0, 4.5, 11, 22] }, { name: '背面', view: [-68, 27, -142, 0, 29, 5, 24, 0.6] }, { name: 'ひざ下', view: SHIN }, { name: 'ひざ', view: [-50, 45, 74, 2, 46, 9, 21, 1.1] }, { name: 'つま先', view: [-15, 15, 45, -3.8, 1.2, 19, 16] },
-  { name: '足首', view: [-36, 17, 34, -2, 9, 7, 22, 1.1] }, { name: 'かかと', view: [-22, 4, -44, 1, 5, 9, 22, 1.1] }, { name: '俯瞰', view: [0, 64, 40, 0, 0, 12, 25] },
+  { name: '足首', view: [-36, 17, 34, -2, 9, 7, 22, 1.1] }, { name: 'かかと', view: [-22, 4, -44, 1, 5, 9, 22, 1.1] }, { name: '俯瞰', view: [0, 64, 40, 0, 0, 12, 25] }, { name: SELF, view: SELF_STAND },
 ];
 /** 自動撮影の道筋。各点を滑らかにつなぐ */
 export const PATH: View[] = [

@@ -18,7 +18,8 @@ struct FootPose {
   vol: vec4f,    // 距離場ボリュームの原点
   toes: array<ToePose, 5>,
   nailC: array<vec4f, 5>,  // 爪の包含球(足ローカル)
-  knee: vec4f,   // x = ひざの曲がり (rad)
+  knee: vec4f,   // x = ひざの曲がり (rad), y = 座る時の太ももの後ろへの傾き, z = その度合い, w = 座る動作の最中か
+  lap: array<vec4f, 2>,   // 服が包む太ももの軸(世界の座標): 裾, 股関節。w = 半径
 }
 
 struct Loft { d: f32, theta: f32, s: f32, rho: f32 }
@@ -119,13 +120,23 @@ fn bend(sv: vec2f, s0: f32, len: f32, ang: f32) -> vec2f {
 
 // ひざの曲げ。下腿の座標で、KS から KL の長さをかけて後ろへ曲がる。伸ばした形の座標と、曲げた後の座標を行き来する
 const KS = 42.0; const KL = 9.0; const KZ = 4.9;
+var<private> legY: f32;      // 直前に調べた点の、伸ばした脚での高さ
+var<private> foldGap: f32;   // 直前に調べた点から、折り重なった肉の境目までの距離
 fn kneeStraight(a: f32, l: vec3f) -> vec3f {
-  if (l.y < KS || a < 0.01) { return l; }
-  let v = unbend(vec2f(l.y, KZ - l.z), KS, KL, a); return vec3f(l.x, v.x, KZ - v.y);
+  foldGap = 1e3; if (a < 0.01 || (l.y < KS && a < 1.4)) { return l; }
+  // ひざ裏でふくらはぎと太ももが触れ合う深い曲げでは、二つの間の面を境に、近い方の肉として扱う
+  let R = KL / a; let c = vec2f(l.y - KS, R - KZ + l.z); var ph = atan2(c.x, c.y); let mid = 0.5 * a - PI;
+  if (a >= 1.4 && (ph < 0.0 || ph > a)) { let o = ph - mid; foldGap = length(c) * abs(sin(min(abs(o - TAU * round(o / TAU)), 0.5 * PI))); }
+  if (ph < mid) { ph += TAU; } if (ph <= 0.0) { return l; }
+  if (ph < a) { return vec3f(l.x, KS + ph * R, KZ + (length(c) - R) * select(1.0, 1.0 + kneeFlat(a, ph / a), length(c) > R)); }
+  let ca = cos(a); let sa = sin(a); return vec3f(l.x, KS + KL + c.x * ca - c.y * sa, KZ - R + c.x * sa + c.y * ca);
 }
+// 深く折ったひざの前は、骨に張って平たくなる
+fn kneeFlat(a: f32, u: f32) -> f32 { return 0.34 * ramp(1.5, 2.8, a) * sin(PI * sat(u)); }
 fn kneeBent(a: f32, q: vec3f) -> vec3f {
   if (q.y < KS || a < 0.01) { return q; }
-  let v = bend(vec2f(q.y, KZ - q.z), KS, KL, a); return vec3f(q.x, v.x, KZ - v.y);
+  var w = KZ - q.z; if (w < 0.0 && q.y < KS + KL) { w /= 1.0 + kneeFlat(a, (q.y - KS) / KL); }
+  let v = bend(vec2f(q.y, w), KS, KL, a); return vec3f(q.x, v.x, KZ - v.y);
 }
 // 伸ばした形での勾配を、曲げた後の向きへ直す。q は伸ばした座標
 fn kneeTurn(a: f32, q: vec3f, g: vec3f) -> vec3f {
@@ -194,6 +205,12 @@ fn webbing(i: u32, a: vec3f, b: vec3f) -> f32 {
   let off = 0.5 * ramp(0.30, 0.0, min(s0, 1.0 - s0)) + 0.5 * ramp(1.8, 0.6, q.y);
   return (length(vec2f(q.x - T.x, max(q.y - T.z + 0.10 * dip, 0.0) * T.y / T.w)) - T.y * (0.97 - 0.10 * dip)) * 0.9 + off;
 }
+// 足と下腿の距離場の継ぎ目。足首を強く伸ばすと踵が継ぎ目より上へ来るので、その分だけ後ろ上がりに傾ける(ふだんは 0)
+fn seamTilt(f: u32) -> f32 {
+  let h = legInv(pose[f].legQ, pose[f].legP, qrot(pose[f].bodyQ, vec3f(0.0, 5.2, 0.2)) + pose[f].bodyP.xyz);
+  return clamp((h.y + 2.6 - LCUT) / max(9.0 - h.z, 4.0), 0.0, 1.2);
+}
+fn seamY(e: f32, l: vec3f) -> f32 { return LCUT + e * (9.0 - l.z); }
 // 皮膚表面と、布・靴型の土台になる滑らかな外包
 fn footSDF(f: u32, p: vec3f) -> FootD {
   let bq = pose[f].bodyQ; let bp = pose[f].bodyP; let lp = pose[f].legP;
@@ -212,7 +229,7 @@ fn footSDF(f: u32, p: vec3f) -> FootD {
     d = smax(d, webCut(b), 0.9);
   }
   // 下腿の距離場との継ぎ目では、足部の影響を消して下腿の断面だけにする
-  d += 6.0 * ramp(LCUT - 2.2, LCUT, l.y);
+  let cut = max(seamY(seamTilt(f), l), LCUT); d += 6.0 * ramp(cut - 2.2, cut, l.y);
   // 腱: 足首前面から各趾へ走る稜線。収縮時に盛り上がる
   var dl = l.z - 9.5;
   if (l.z < 15.5) { dl = loft(1u, l.x, l.z, l.y).d; }

@@ -10,14 +10,14 @@ fn bootTrim(f: u32, k: u32, q: vec3f, cut: f32, px: f32, o: ptr<function, ShoeSu
   // 溝: 両わきがわずかに盛り上がり、中央が沈む
   if (L.y > 7.5) {
     let back = (fract((a + PI * 0.5) / TAU + 0.5) - 0.5) * TAU * R;
-    if (k != 14u && k != 15u) { let g = line(back, 0.035, px); (*o).albedo *= 1.0 - 0.55 * g; (*o).grad.x += sign(back) * 0.35 * exp(-sq(back / 0.09)) * near; }
-    if ((k == 11u || k == 12u || k == 19u) && L.y > 8.5 && cut < -0.5) {
-      // 内側のファスナー
-      let z = a * R - 0.3; let w = abs(z);
-      if (w < 0.34 && L.x > 0.0) {
-        (*o).grad.z += sign(z) * 0.5 * exp(-sq((w - 0.26) / 0.05)) * near; (*o).albedo *= 1.0 - 0.5 * ramp(0.20, 0.16, w);
-        if (w < 0.075) { let t = ramp(0.15, 0.35, abs(fract(L.y * 4.0) - 0.5)); (*o).metal = 0.9; (*o).coat = 0.0; (*o).rough = 0.30; (*o).albedo = mix(vec3f(0.10), vec3f(0.72, 0.70, 0.66), mix(0.6, t, near)); }
-      }
+    // 後ろのファスナー。開くと左右の布と歯に分かれる
+    let w = abs(back); let zy = shoeP[f].z.y; let on = ramp(6.0, 6.6, L.y) * step(cut, -0.35);
+    if (w < 0.42 && on > 0.0) {
+      (*o).grad.x += sign(back) * 0.5 * exp(-sq((w - 0.30) / 0.05)) * near; (*o).albedo *= 1.0 - 0.5 * ramp(0.26, 0.20, w); if (w < 0.24) { (*o).coat *= 0.3; (*o).rough = max((*o).rough, 0.45); }
+      if (w < 0.10) { let t = ramp(0.15, 0.35, abs(fract(L.y * 3.4 + select(0.0, 0.5, back > 0.0 && SHOE_OPEN && L.y > zy)) - 0.5)); (*o).metal = 0.9; (*o).coat = 0.0; (*o).rough = 0.30; (*o).albedo = mix(vec3f(0.10), vec3f(0.72, 0.70, 0.66), mix(0.6, t, near)); }
+      // 引き手
+      let v = L.y - zy; let tab = max(w - mix(0.13, 0.20, ramp(-1.5, 0.0, v)), max(v - 0.35, -1.6 - v));
+      if (tab < 0.0) { (*o).metal = 1.0; (*o).coat = 0.0; (*o).rough = 0.22; (*o).albedo = vec3f(0.80, 0.77, 0.72) * ramp(0.0, -0.05, tab); (*o).grad = vec3f(0.0); }
     }
   }
   if (k == 13u) {
